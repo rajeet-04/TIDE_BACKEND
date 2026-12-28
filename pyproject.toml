@@ -14,7 +14,7 @@ dependencies = [
     "pypdf>=6.13.3",
     "scikit-learn>=1.8.0",
     "scipy>=1.18.1",
-    "torch>=2.13.0",
+    "torch>=2.11.0,<2.12.0",
     "utide>=0.3.1",
     "xgboost>=3.4.1",
 ]
@@ -36,11 +36,11 @@ module-name = "tide"
 testpaths = ["tests"]
 markers = ["slow: fits models on the full gauge record"]
 
-# CPU-only torch: training runs on the CPU and the production VM has no GPU.
+# CUDA 12.8 wheels support current NVIDIA GPUs; PyTorch still runs on CPU when CUDA is absent.
 [[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
 explicit = true
 
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
+torch = { index = "pytorch-cu128" }

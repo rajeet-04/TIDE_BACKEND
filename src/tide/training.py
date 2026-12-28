@@ -31,15 +31,23 @@ def fit_version(port_slug: str, promote: bool = False, n_jobs: int = 4) -> str:
         result = saved if saved.get("candidate") == config.name else {}   # never another model's scores
     readings = window(store.load_gauge(port_slug, passed_only=True), config.a.window_years)   # what is actually fitted
     fitted = StackCandidate(config).fit(readings, port_slug)
+    return save_fit(port_slug, config.name, readings, fitted, result, promote)
+
+
+def save_fit(port_slug, candidate, readings, fitted, result, promote, **details):
+    """Record the evaluated model and the exact observation set used to refit it."""
     promotion = result.get("promotion", {})
+    if promote and promotion.get("passed") is not True:
+        raise ValueError("promotion requires a passing report")
     ranges = pd.DataFrame(result["ranges_production"]) if result.get("ranges_production") else None
-    metadata = {"port": port_slug, "candidate": config.name,
+    metadata = {"port": port_slug, "candidate": candidate, **details,
                 "training_start_utc": str(readings["time_utc"].min()), "training_end_utc": str(readings["time_utc"].max()),
                 "training_readings": len(readings),
                 "gauge_csv_sha256": registry.file_sha256(ports.DATA_DIR / f"{port_slug}.csv"),
                 "qc_flags_sha256": registry.file_sha256(store.flags_path(port_slug)), "code_commit": registry.git_commit(),
                 "publishable_horizons": promotion.get("publishable_horizons"), "backtest_promotion": promotion,
-                "ranges": "split-conformal 90%, recalibrated on all folds" if ranges is not None else None,
+                "ranges": (result.get("range_method", "split-conformal 90%, recalibrated on all folds")
+                           if ranges is not None else None),
                 "event_definition": EVENT_DEFINITION}
     version = registry.save_version(port_slug, fitted, metadata, ranges)
     if promote:
