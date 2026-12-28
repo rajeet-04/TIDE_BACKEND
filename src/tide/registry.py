@@ -66,7 +66,13 @@ def load_current(port_slug: str) -> tuple[str, FittedStack, dict, pd.DataFrame |
     pointer = MODELS_DIR / port_slug / "current"
     if not pointer.exists():
         raise FileNotFoundError(f"no current model for {port_slug}; run `uv run tide train --port {port_slug}`")
-    version = pointer.read_text().strip()
+    return load_version(port_slug, pointer.read_text().strip())
+
+
+def load_version(port_slug: str, version: str) -> tuple[str, FittedStack, dict, pd.DataFrame | None]:
+    """Load an explicitly named saved version without changing the live pointer."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9+._=-]*", version):
+        raise ValueError("invalid model version")
     folder = MODELS_DIR / port_slug / version
     ranges_path = folder / "ranges.json"
     ranges = pd.DataFrame(json.loads(ranges_path.read_text())) if ranges_path.exists() else None

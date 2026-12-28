@@ -1,4 +1,65 @@
-# Tide Backend — Hybrid LSM + LSTM Tidal Prediction
+# Tide Backend
+
+## Haldia walk-forward training
+
+Run the gauge-only forecasting pipeline with a required NVIDIA GPU and two workers.
+
+```bash
+uv sync --locked
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 TIDE_DEVICE=cuda \
+  uv run tide train --port haldia --walk-forward --jobs 2
+```
+
+1. Clean the first four years together. Freeze each subsequent year's QC decisions
+   using a forecast from earlier accepted gauges and filters through that year.
+   The per-year audit is for review only.
+2. From 2004 onward, build correction targets from the errors of annual harmonic
+   forecasts fitted to earlier years. The inputs describe cycles and forecast
+   shape. The year and observation identifiers are excluded.
+3. Choose the trend and correction weights on 2008–2013 rolling forecasts.
+   The GPU trains two-layer neural networks. The harmonic solver and regularized
+   regression run on the CPU.
+4. Start collecting calibration errors in 2014. At each forecast origin, use only
+   errors from completed years to construct the 90% intervals. Evaluate 2020–2024
+   gauge events at horizons of one to three years. These are historical backtests.
+   Timing additionally uses forecasts from 2009–2013, with model selection replayed
+   at each origin. Use the larger timing error quantile from the two target periods.
+   For levels and heights the allowance for variation between years comes from
+   leaving one year out at a time. For timing, resample complete target years
+   within each period and recompute the larger quantile on each draw. Average
+   the resulting timing radii including their allowances across the three leads
+   for each tide state and season. Check coverage separately at every lead.
+5. Save the final model fitted to all accepted gauges. Only passing models become
+   current. Compare the saved version with the independent April–June 2026
+   predictions after fitting. This comparison measures agreement between forecasts.
+
+Results are in `output/backtest/haldia/forward/`. See `folds.csv` for each forecast,
+`selection.csv` for the development scores and `report.md` for the promotion checks.
+Use the version printed by training for an explicit preview. An `unapproved` flag
+indicates failed promotion checks.
+
+To recalibrate a saved version while preserving its gauge record, point model and
+current pointer, set `VERSION` to its directory name and run
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 TIDE_DEVICE=cuda \
+  uv run tide train --port haldia --recalibrate "$VERSION" --jobs 2
+```
+
+The new version has its own intervals. Its report is in
+`output/backtest/haldia/forward/recalibration/`. Check `coverage_by_year.csv` and
+`interval_scores.csv` alongside the pooled results. The score adds a penalty of
+20 times the distance outside the interval to its full width. Lower is better.
+Times are in minutes and heights in metres. Published horizons are measured from
+the final gauge year, regardless of the version's creation date.
+
+Preview any saved version with
+
+```bash
+uv run tide predict --port haldia --version "$VERSION" --start 2026-04-01 --hours 72
+```
+
+## Legacy LSM and LSTM experiments
 
 Predicts tides at Diamond Harbour and Haldia (Hooghly Estuary, India) using a
 two-stage hybrid model:
@@ -15,7 +76,7 @@ two-stage hybrid model:
 Source data: hourly tidal heights from Survey of India PDFs (2000-2023 for
 Diamond Harbour, 2000-2024 for Haldia).
 
-## Results
+### Legacy results
 
 Test set is the most recent 10% of the observed series (chronological split,
 no leakage). Metrics computed against held-out observations.
@@ -44,7 +105,7 @@ much larger non-astronomical variability — is in the same range.
 | LAT   |           +0.14 |  +0.06 |
 | RA    |            6.85 |   6.58 |
 
-## Pipeline
+### Legacy pipeline
 
 ```
 PDFs                        data/                 output/
@@ -65,8 +126,24 @@ Install dependencies (one time, uses uv):
 uv sync
 ```
 
-This installs torch with CUDA 12.8 support (Blackwell sm_120 — RTX 50 series),
-which auto-falls-back to CPU on systems without a compatible GPU.
+This installs torch with CUDA 12.8 support. CUDA is selected automatically when
+PyTorch can access an NVIDIA GPU; otherwise training falls back to CPU. The active
+`tide train` workflow first runs gauge QC, then selects and fits the model. PyTorch
+and XGBoost candidates can use CUDA; LightGBM, ExtraTrees and harmonic fits use CPU.
+
+Check GPU access and run the Haldia training workflow:
+```
+uv sync
+uv run python -c "import torch; print(torch.__version__, 'CUDA:', torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU mode')"
+uv run tide train --port haldia --walk-forward --jobs 2
+```
+
+Set `TIDE_DEVICE=cuda` to require a working NVIDIA CUDA runtime, or `TIDE_DEVICE=cpu`
+to force CPU execution. With the default `auto` setting, CUDA falls back to CPU when
+no supported GPU or driver is available. Install a current NVIDIA driver on the host.
+After fitting, `tide train` also compares the saved model against the independent
+April–June 2026 Survey of India event tables. Those predicted events are benchmark data;
+they are not added to gauge training or gauge QC. Results go to `output/reference_validation/`.
 
 Phase 1 — Extract hourly heights from PDFs:
 ```
