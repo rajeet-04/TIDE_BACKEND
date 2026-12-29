@@ -1,4 +1,4 @@
-"""Rebuild data/weather/: ERA5 point weather and archived NOAA GEFS runs for `tide weather-build`.
+"""Rebuild data/weather/: ERA5 point weather, archived NOAA GEFS runs and equatorial winds for `tide weather-build`.
 
 ERA5 needs a Copernicus key in ~/.cdsapirc and is requested one site at a time, as the service asks.
 The GEFS archive is public but large: about 6 MB per run, 3 GB for the default span.
@@ -6,6 +6,7 @@ The GEFS archive is public but large: about 6 MB per run, 3 GB for the default s
 Usage:
   uv run --extra weather --with cdsapi python src/fetch_weather_inputs.py era5 --end 2024-12-31
   uv run --extra weather python src/fetch_weather_inputs.py gefs --end 2024-12-31
+  uv run --extra weather python src/fetch_weather_inputs.py equator --end 2024-12-31
 """
 from __future__ import annotations
 
@@ -67,8 +68,8 @@ def fetch_gefs(start: str, end: str, every: int = 3, workers: int = 6) -> dict[p
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("source", choices=["era5", "gefs"])
-    parser.add_argument("--start", help="default 2007-12-01 for era5, 2020-10-01 for gefs")
+    parser.add_argument("source", choices=["era5", "gefs", "equator"])
+    parser.add_argument("--start", help="default 2007-12-01 for era5, 2020-10-01 for gefs, 2007-01-01 for equator")
     parser.add_argument("--end", required=True)
     parser.add_argument("--out", type=Path, default=weather.DATA)
     args = parser.parse_args()
@@ -77,6 +78,11 @@ def main() -> None:
         table = fetch_era5(args.start or "2007-12-01", args.end)
         table.to_csv(args.out / "era5_inputs.csv.gz", compression={"method": "gzip", "mtime": 0})
         print(f"{len(table)} hours")
+    elif args.source == "equator":
+        table = weather.equator_daily(args.start or "2007-01-01", args.end).round(3)
+        table.index = table.index.tz_localize(None)
+        table.to_csv(args.out / "equator_daily.csv")
+        print(f"{len(table)} days")
     else:
         runs = fetch_gefs(args.start or "2020-10-01", args.end)
         np.savez_compressed(args.out / "gefs_inputs.npz", issued=np.array([f"{t:%Y-%m-%d}" for t in runs]),
