@@ -27,6 +27,9 @@ Heights are above chart datum. The column `weather_correction_m` shows how much 
 | `uv run python src/compare_haldia_versions.py` | Scores the September and current versions on the same tides |
 | `uv run pytest` | Runs the software tests |
 
+Scores can differ in the last digit between PyTorch versions, or between a CPU and a graphics card. They are cached
+separately for each.
+
 Run `weather-build` again whenever the current model changes. A correction built for another model is refused.
 
 `src/fetch_weather_inputs.py` downloads the weather inputs again. ERA5 needs a free Copernicus key. The NOAA data needs none.

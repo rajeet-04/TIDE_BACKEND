@@ -61,7 +61,6 @@ def interval_audit(events, hours, intervals, out):
 
 
 def train_forward(slug: str, n_jobs: int = 2, recalibrate: str | None = None) -> dict:
-    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     import torch
 
     if n_jobs < 1:
