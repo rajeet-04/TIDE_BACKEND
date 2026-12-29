@@ -5,9 +5,9 @@
 Run the gauge-only forecasting pipeline with a required NVIDIA GPU and two workers.
 
 ```bash
-uv sync --locked
+uv sync --locked --no-group cpu --group cuda
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 TIDE_DEVICE=cuda \
-  uv run tide train --port haldia --walk-forward --jobs 2
+  uv run --no-sync tide train --port haldia --walk-forward --jobs 2
 ```
 
 1. Clean the first four years together. Freeze each subsequent year's QC decisions
@@ -43,7 +43,7 @@ current pointer, set `VERSION` to its directory name and run
 
 ```bash
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 TIDE_DEVICE=cuda \
-  uv run tide train --port haldia --recalibrate "$VERSION" --jobs 2
+  uv run --no-sync tide train --port haldia --recalibrate "$VERSION" --jobs 2
 ```
 
 The new version has its own intervals. Its report is in
@@ -126,21 +126,25 @@ Install dependencies (one time, uses uv):
 uv sync
 ```
 
-This installs torch with CUDA 12.8 support. CUDA is selected automatically when
-PyTorch can access an NVIDIA GPU; otherwise training falls back to CPU. The active
+This installs the CPU build of PyTorch, which is enough for forecasts and for servers
+without a GPU. To train on an NVIDIA GPU, install the CUDA 13.0 build instead:
+```
+uv sync --no-group cpu --group cuda
+```
+
+Then use `uv run --no-sync`, as below: a plain `uv run` puts the CPU build back. The active
 `tide train` workflow first runs gauge QC, then selects and fits the model. PyTorch
 and XGBoost candidates can use CUDA; LightGBM, ExtraTrees and harmonic fits use CPU.
 
 Check GPU access and run the Haldia training workflow:
 ```
-uv sync
-uv run python -c "import torch; print(torch.__version__, 'CUDA:', torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU mode')"
-uv run tide train --port haldia --walk-forward --jobs 2
+uv run --no-sync python -c "import torch; print(torch.__version__, 'CUDA:', torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU mode')"
+uv run --no-sync tide train --port haldia --walk-forward --jobs 2
 ```
 
 Set `TIDE_DEVICE=cuda` to require a working NVIDIA CUDA runtime, or `TIDE_DEVICE=cpu`
-to force CPU execution. With the default `auto` setting, CUDA falls back to CPU when
-no supported GPU or driver is available. Install a current NVIDIA driver on the host.
+to force CPU execution. With the default `auto` setting, training uses the CPU when
+the CPU build is installed or no supported GPU or driver is available. Install a current NVIDIA driver on the host.
 After fitting, `tide train` also compares the saved model against the independent
 April–June 2026 Survey of India event tables. Those predicted events are benchmark data;
 they are not added to gauge training or gauge QC. Results go to `output/reference_validation/`.
