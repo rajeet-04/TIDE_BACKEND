@@ -129,3 +129,24 @@ def test_files_gain_a_column_only_with_weather(saved, tmp_path):
     forecast.write_outputs(weather.apply(plain, fetch=live(1.0))[0], tmp_path / "b")
     before, after = (list(pd.read_csv(tmp_path / d / "hourly_water_levels.csv").columns) for d in "ab")
     assert after == before + ["weather_correction_m"]
+
+
+def test_replay_never_learns_from_the_year_a_run_was_issued_in():
+    rng = np.random.default_rng(2)
+    hours = pd.date_range("2019-07-01", "2021-01-20 23:00", freq="1h", tz="UTC")
+    era5 = pd.DataFrame(rng.normal(size=(len(hours), N)), index=hours, columns=weather.INPUTS)
+    days = pd.date_range("2019-01-01", "2021-01-20", freq="1D", tz="UTC")
+    daily = pd.DataFrame(rng.normal(size=(len(days), len(weather.REMOTE))), index=days, columns=weather.REMOTE)
+    last = pd.Timestamp("2020-12-30", tz="UTC")
+    archive = {t: era5.loc[t:t + pd.Timedelta(hours=189)].to_numpy() for t in pd.date_range(end=last, periods=45, freq="3D")}
+    tides = pd.DataFrame({"time_utc": hours[:1], "state": ["High"], "height_error": [0.0], "time_ok": [True]})
+    residual = pd.Series(rng.normal(size=len(hours)), index=hours)
+    later = residual.copy()
+    later.loc["2020-06-01":"2020-12-31 18:00"] += 5 * era5.loc["2020-06-01":"2020-12-31 18:00", weather.INPUTS[0]]
+
+    def january(values):
+        table = weather.replay(values, tides, era5, archive, daily)
+        return table[(table["issued"] == last) & (table["year"] == 2021)]["correction"].to_numpy()
+
+    assert len(january(residual)) > 100
+    np.testing.assert_array_equal(january(residual), january(later))

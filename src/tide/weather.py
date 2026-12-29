@@ -140,7 +140,7 @@ def offsets(runs: dict, era5: pd.DataFrame) -> pd.DataFrame:
 
 def replay(residual: pd.Series, events: pd.DataFrame, era5: pd.DataFrame, runs: dict,
            daily: pd.DataFrame) -> pd.DataFrame:
-    """Score archived runs as if live. Coefficients use earlier years; the GEFS offset uses runs
+    """Score archived runs as if live. Coefficients use the years before the issue date; the GEFS offset uses runs
     at least 9 days old, because ERA5 is published about 5 days late.
 
     events needs time_utc (predicted), state, height_error (predicted minus observed) and time_ok."""
@@ -162,16 +162,15 @@ def replay(residual: pd.Series, events: pd.DataFrame, era5: pd.DataFrame, runs: 
         local = design(times, inputs - earlier.mean().to_numpy(), daily)
         ahead = slice(HISTORY, HISTORY + MAX_HOURS)
         target = np.asarray(ist_years(times[ahead]))
-        for year in np.unique(target):
-            if year > years.max():
-                continue
-            if year not in models:
-                past = years < year
-                models[year] = WeatherModel.fit(era5.index[past], x[past], known[past])
-            chosen = target == year
-            rows.append(pd.DataFrame({"issued": issue, "time": times[ahead][chosen],
-                                      "day": np.arange(MAX_HOURS)[chosen] // 24 + 1, "year": year,
-                                      "correction": models[year].predict(times, local)[ahead][chosen]}))
+        # Coefficients are fixed at issue, so a late-December run never learns from the days it forecasts.
+        cutoff = int(ist_years(pd.DatetimeIndex([issue]))[0])
+        if cutoff not in models:
+            past = years < cutoff
+            models[cutoff] = WeatherModel.fit(era5.index[past], x[past], known[past])
+        scored = target <= years.max()
+        rows.append(pd.DataFrame({"issued": issue, "time": times[ahead][scored],
+                                  "day": np.arange(MAX_HOURS)[scored] // 24 + 1, "year": target[scored],
+                                  "correction": models[cutoff].predict(times, local)[ahead][scored]}))
     table = pd.concat(rows, ignore_index=True).dropna().merge(truth, on="time")
     table["corrected"] = table["error"] + table["correction"]
     return table
