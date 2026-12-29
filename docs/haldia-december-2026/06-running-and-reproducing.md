@@ -27,6 +27,7 @@ Rows for days 8 to 28 carry the flag `equatorial_winds_only`, and later rows `no
 |---|---|
 | `uv run tide weather-build --port haldia` | Replays the archived forecasts, prints accuracy and range checks, and saves the correction |
 | `uv run python src/compare_haldia_versions.py` | Scores the September and current versions on the same tides |
+| `uv run python src/plot_haldia_validation.py` | Draws the validation graphs again |
 | `uv run pytest` | Runs the software tests |
 
 Scores can differ in the last digit between PyTorch versions, or between a CPU and a graphics card. They are cached
@@ -51,6 +52,7 @@ the optional build for training on an NVIDIA card.
 | `models/haldia/weather.json` | The fitted weather correction, its 90% ranges and its scores |
 | `output/backtest/haldia/weather/` | The comparison of versions used in this report |
 | `output/backtest/haldia/forward/recalibration/report.md` | The full test report for the current model |
+| `docs/haldia-december-2026/figures/` | The validation graphs |
 | `data/weather/` | The weather inputs |
 
 ## Data sources

@@ -17,8 +17,8 @@
 - **Hourly levels are not shifted in time.** Only the listed high and low tides are, so the hourly curve can peak a few
   minutes away from the listed time.
 - **Haldia only.** Diamond Harbour has no weather correction yet.
-- **Not tested on cyclones separately.** The averages do not show how well it handles a storm surge. It must not be used
-  for storm warnings.
+- **Poor in cyclones.** During Cyclone Dana in October 2024, the forecast was up to 1.2 m too low. It must not be used for
+  storm warnings.
 - **High-tide ranges are slightly narrow.** They held 88.7% of outcomes, against a target of 90%.
 - **Live forecasts depend on an outside service.** If NOAA data is unavailable, the standard forecast is used and flagged.
 

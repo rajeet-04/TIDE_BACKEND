@@ -15,6 +15,14 @@
 The test covers 5,533 tides. Most are predicted more than once, at different days ahead, which gives 12,879 scored
 forecasts. The tide models themselves are forecasting up to a year ahead throughout.
 
+### Why the test years are 2021–2024
+
+All the gauge readings, from 2000 to 2024, are used. The test years are the ones being predicted, and each is predicted by a model
+trained on the years before it. The test starts in 2021 because it needs archived NOAA forecasts, which begin in October 2020. The
+model in use now is trained on every year.
+
+[Validation graphs](07-validation-graphs.md) shows the same results as pictures.
+
 ## Accuracy by tide
 
 | Average error | September forecast | September saved model | Current model | Current with weather |
