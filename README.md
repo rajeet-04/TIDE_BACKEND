@@ -286,7 +286,29 @@ The new model lives in `src/tide/` and runs with `uv run tide <command> --help`.
 | `tide fit --port haldia` | Fits the selected model on all QC-passed readings and saves a new version under `models/`. Add `--promote` to make it current; it re-runs the final backtest and refuses unless the promotion checks pass. |
 | `tide train --port haldia` | Runs QC, the audit, both selections and the final report, saves a version, and makes it current only if it passes the promotion rule. |
 | `tide predict --port haldia --start 2026-10-01 --hours 48` | Writes `hourly_water_levels.csv`, `predicted_tide_events.csv`, `tide_frequency.csv` and the chart. |
+| `tide predict ... --weather` | Optional. Corrects Haldia heights and ranges for up to 7 days using the latest NOAA forecast. |
+| `tide weather-build --port haldia` | Scores, calibrates and saves that correction in `models/haldia/weather.json`. |
 
 Times without a zone are read as IST. Heights are above chart datum (Survey of India).
 The design is in `docs/superpowers/specs/2026-09-27-tide-model-design.md`.
 Forecast files carry 90% ranges (`lower_90_m`, `upper_90_m`; `time_lower_ist` … `height_upper_m`) and flags such as `beyond_publishable_horizon`.
+
+### Optional weather correction
+
+Install it with `uv sync --extra weather`, then add `--weather` to `tide predict`. The first run of the day
+downloads about 30 MB; later runs use `.cache/weather/`.
+
+- **What it does:** wind and pressure over the northern Bay of Bengal shift the predicted heights and their
+  90% ranges. Tide times don't change.
+- **When it applies:** the 7 days from the newest NOAA GEFS run. Other times keep the standard forecast and carry
+  the flag `no_weather_correction`, as does the whole forecast if the weather can't be read.
+- **How it was tested:** on 518 archived GEFS runs (2020-10 to 2024-12), with coefficients from earlier years only,
+  93-94% of tides were within ±30 min and ±0.30 m, against 90-91% without it. 2020-2024 had been used in earlier
+  experiments, so new gauge readings are still needed to confirm this.
+- **After changing the current model**, run `tide weather-build` again. A correction built for another model is refused.
+
+River flow (GloFAS) and rainfall were tested too and added nothing, so they are not used.
+`src/fetch_weather_inputs.py` rebuilds `data/weather/`.
+
+`data/weather/` contains modified Copernicus Climate Change Service information (ERA5) and NOAA GEFS data
+processed by dynamical.org (CC BY 4.0).
