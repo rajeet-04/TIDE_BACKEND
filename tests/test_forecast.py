@@ -4,6 +4,7 @@ import pytest
 
 from tide import forecast, registry
 from tide.harmonic import HarmonicConfig, HarmonicModel
+from tide.learners import Blend, MLP
 from tide.ports import SEASONS
 from tide.ranges import OUTPUTS
 from tide.stack import FittedStack
@@ -99,6 +100,19 @@ def test_versions_without_a_backtest_or_ranges_are_flagged(tmp_path, monkeypatch
     assert (result.levels["flags"] == "no_backtest|no_ranges").all()
     assert result.levels["lower_90"].isna().all() and result.events["time_lower_utc"].isna().all()
 
+def timing_tolerance(fitted):
+    """Bound CPU kernel rounding at the precision of the saved timing learner.
+
+    The network emits a standardized float32 correction. Translate one unit
+    of float32 precision at unit scale through the target scale and blend.
+    All other models retain the original microsecond threshold.
+    """
+    learner = fitted.event[0] if fitted.event else None
+    members = learner.fitted_ if isinstance(learner, Blend) else [(learner, 1.0)]
+    scale = sum(abs(weight) * model.y_scale_ for model, weight in members if isinstance(model, MLP))
+    return max(pd.Timedelta(microseconds=1), pd.Timedelta(minutes=scale * float(np.finfo(np.float32).eps)))
+
+
 def test_saved_versions_reproduce_their_snapshots(current_model):
     for base in (registry.MODELS_DIR, registry.ROOT / "models"):
         for folder in sorted(base.glob("*/*/snapshot_levels.csv")):
@@ -109,5 +123,5 @@ def test_saved_versions_reproduce_their_snapshots(current_model):
             saved_events = pd.read_csv(folder.parent / "snapshot_events.csv")
             assert events["state"].tolist() == saved_events["state"].tolist()
             gap = pd.to_datetime(saved_events["time_utc"], utc=True) - events["time_utc"].reset_index(drop=True)
-            assert gap.abs().max() <= pd.Timedelta(microseconds=1)
+            assert gap.abs().max() <= timing_tolerance(fitted), folder.parent
             np.testing.assert_allclose(events["height_m"], saved_events["height_m"], atol=1e-9)

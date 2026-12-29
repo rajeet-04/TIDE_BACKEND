@@ -66,7 +66,35 @@ def _phase_spread(centred: np.ndarray, phase: np.ndarray) -> np.ndarray:
     table = maximum_filter(np.nan_to_num(table, nan=0.0), size=3, mode="nearest")
     return table[phase // 10, phase % 10]
 
-def run_qc(gauge: pd.DataFrame, port_slug: str, review: pd.DataFrame | None = None) -> pd.DataFrame:
+def forward_qc(gauge: pd.DataFrame, port_slug: str, warmup: int = 4) -> pd.DataFrame:
+    """Freeze each year's flags before processing the next year's observations.
+
+    Only the initial history uses leave-one-year-out QC. Later years use a forecast
+    from previously accepted readings. Thresholds use the available prefix and
+    centred filters may examine neighbours within the year being cleaned.
+    """
+    gauge = gauge.sort_values("time_utc").reset_index(drop=True)
+    years = ist_years(gauge["time_utc"])
+    unique = np.unique(years)
+    if warmup < 2 or len(unique) <= warmup:
+        raise ValueError("need at least two warmup years and one forecast year")
+    first = gauge[years < unique[warmup]]
+    review = load_review(port_slug)
+    parts = [run_qc(first, port_slug, review)]
+    prediction = first["height_m"].to_numpy() - parts[0]["qc_residual_m"].to_numpy()
+    for year in unique[warmup:]:
+        history = pd.concat(parts, ignore_index=True)
+        passed = history[history["qc_flag"] == ""]
+        model = HarmonicModel(port(port_slug).lat, QC_MODEL).fit(passed["time_utc"], passed["height_m"])
+        current = gauge[years == year]
+        prediction = np.r_[prediction, model.predict(current["time_utc"])]
+        checked = run_qc(gauge[years <= year], port_slug, review, prediction=prediction)
+        parts.append(checked.tail(len(current)))
+    return pd.concat(parts, ignore_index=True)
+
+
+def run_qc(gauge: pd.DataFrame, port_slug: str, review: pd.DataFrame | None = None,
+           *, prediction: np.ndarray | None = None) -> pd.DataFrame:
     """The gauge table plus qc_flag ('' when passed, else '|'-joined rule names) and qc_residual_m."""
     table = gauge.sort_values("time_utc").reset_index(drop=True)
     times = pd.DatetimeIndex(table["time_utc"])
@@ -81,7 +109,8 @@ def run_qc(gauge: pd.DataFrame, port_slug: str, review: pd.DataFrame | None = No
 
     # 2. spikes: residual minus its 7-hour median, against the larger of the spread of its 7-day
     #    neighbourhood and the spread at the same tidal phase (the spring flood onset is steep)
-    prediction = cross_fitted_prediction(times, h, port(port_slug).lat, ~flags["range"])
+    if prediction is None:
+        prediction = cross_fitted_prediction(times, h, port(port_slug).lat, ~flags["range"])
     residual = h - prediction
     grid = pd.Series(np.where(flags["range"], np.nan, residual), index=times).asfreq("1h")
     local = grid - grid.rolling(7, center=True, min_periods=4).median()

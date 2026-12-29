@@ -1,18 +1,35 @@
 """Regressors for model B's corrections (spec 4.3, 4.5).
 
-LightGBM, the legacy calibrator's ExtraTrees settings, XGBoost and a small PyTorch network,
-plus weighted blends of these. Each trains on the CPU with one thread and fixed seeds, so
-identical inputs give identical backtest metrics (spec 8) and a model chosen here can be
-refit unchanged on the CPU VM.
+LightGBM, ExtraTrees, XGBoost and a small PyTorch network, plus weighted blends. PyTorch
+and XGBoost use CUDA when available (or when TIDE_DEVICE=cuda); other learners remain CPU
+based. Saved PyTorch models move back to CPU so forecasts work on CPU-only hosts.
 """
 from __future__ import annotations
 
+import os
 import re
 
 import numpy as np
 
 LGBM = dict(n_estimators=500, learning_rate=0.03, subsample=0.8, subsample_freq=1, colsample_bytree=0.9,
             random_state=1, deterministic=True, force_row_wise=True, n_jobs=1, verbose=-1)
+
+def _device(torch=None) -> str:
+    """Resolve the shared device setting; auto falls back on CPU-only hosts."""
+    requested = os.environ.get("TIDE_DEVICE", "auto").lower()
+    if requested not in {"auto", "cpu", "cuda"}:
+        raise ValueError("TIDE_DEVICE must be auto, cpu, or cuda")
+    if requested == "cuda":
+        if torch is None:
+            import torch
+        if not torch.cuda.is_available():
+            raise RuntimeError("TIDE_DEVICE=cuda requested, but PyTorch cannot access a CUDA GPU")
+        return "cuda"
+    if requested == "cpu":
+        return "cpu"
+    if torch is not None and torch.cuda.is_available():
+        return "cuda"
+    return "cpu"
 
 def make_learner(name: str):
     """An unfitted regressor with fit(X, y) and predict(X), by name:
@@ -32,9 +49,10 @@ def make_learner(name: str):
         return ExtraTreesRegressor(n_estimators=160, min_samples_leaf=15, max_features=0.9, random_state=1, n_jobs=1)
     if match := re.fullmatch(r"xgb-d(\d+)", name):
         from xgboost import XGBRegressor
+        import torch
 
         return XGBRegressor(n_estimators=500, learning_rate=0.03, max_depth=int(match.group(1)), subsample=0.8,
-                            colsample_bytree=0.9, tree_method="hist", device="cpu", random_state=1, n_jobs=1)
+                            colsample_bytree=0.9, tree_method="hist", device=_device(torch), random_state=1, n_jobs=1)
     if name == "mlp":
         return MLP()
     if match := re.fullmatch(r"blend\((.+)\)", name):
@@ -65,7 +83,7 @@ class Blend:
 
 class MLP:
     """Two hidden layers of 64 units on standardised inputs and target: Adam, 30 epochs,
-    batches of 1024, seed 1, deterministic single-thread CPU arithmetic."""
+    batches of 1024, seed 1, deterministic single-thread arithmetic on TIDE_DEVICE."""
 
     def __init__(self, hidden: int = 64, epochs: int = 30, batch: int = 1024, rate: float = 1e-3):
         self.hidden, self.epochs, self.batch, self.rate = hidden, epochs, batch, rate
@@ -76,15 +94,16 @@ class MLP:
         torch.set_num_threads(1)
         torch.use_deterministic_algorithms(True)
         torch.manual_seed(1)
+        device = torch.device(_device(torch))
         x = np.asarray(X, dtype=float)
         target = np.asarray(y, dtype=float)
         self.x_mean_, self.x_scale_ = x.mean(axis=0), x.std(axis=0) + 1e-9
         self.y_mean_, self.y_scale_ = float(target.mean()), float(target.std()) + 1e-9
-        inputs = torch.tensor((x - self.x_mean_) / self.x_scale_, dtype=torch.float32)
-        outputs = torch.tensor((target - self.y_mean_) / self.y_scale_, dtype=torch.float32)[:, None]
+        inputs = torch.tensor((x - self.x_mean_) / self.x_scale_, dtype=torch.float32, device=device)
+        outputs = torch.tensor((target - self.y_mean_) / self.y_scale_, dtype=torch.float32, device=device)[:, None]
         self.net_ = torch.nn.Sequential(torch.nn.Linear(x.shape[1], self.hidden), torch.nn.SiLU(),
                                         torch.nn.Linear(self.hidden, self.hidden), torch.nn.SiLU(),
-                                        torch.nn.Linear(self.hidden, 1))
+                                        torch.nn.Linear(self.hidden, 1)).to(device)
         optimiser = torch.optim.Adam(self.net_.parameters(), lr=self.rate)
         order = torch.Generator().manual_seed(1)
         for _ in range(self.epochs):
@@ -92,6 +111,7 @@ class MLP:
                 optimiser.zero_grad()
                 torch.nn.functional.mse_loss(self.net_(inputs[batch]), outputs[batch]).backward()
                 optimiser.step()
+        self.net_.to("cpu")
         return self
 
     def predict(self, X) -> np.ndarray:
