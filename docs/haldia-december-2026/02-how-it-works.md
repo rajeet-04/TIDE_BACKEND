@@ -5,7 +5,7 @@ The forecast is built in three layers. The first two make the standard forecast.
 ```text
 1. Harmonic tide model        sun and moon, seasons, sea-level trend      any date
 2. Learned corrections        repeating errors of layer 1                 any date
-3. Weather correction         wind, air pressure and equatorial winds     next 7 days, with --weather
+3. Weather correction         wind, air pressure and equatorial winds     next 28 days, with --weather
 ```
 
 ## Layer 1: harmonic tide model
@@ -49,6 +49,12 @@ The equatorial averages stop at least 7 days before the hour being corrected. Th
 carry the signal. Even for the seventh day ahead, the winds needed have already happened and no wind forecast is used.
 Local weather does need a forecast, which comes from NOAA.
 
+### Days 8 to 28
+
+Local weather can't be forecast well this far ahead, so these days use the equatorial winds alone. There is one model for
+each week, using winds that end at least 14, 21 and 28 days before the hour being corrected. All of those winds have been
+measured by the issue date. Only heights are corrected: shifting tide times gave no reliable gain after the first week.
+
 ### Training
 
 A ridge regression links the 60 inputs to the errors of the one-year-ahead tide forecasts from 2008 to 2024. Ridge
@@ -68,9 +74,9 @@ correction described above, so it needs no extra data. Shifts are limited to 30 
 2. Read the latest NOAA GEFS run, using the average of its 31 members, and four earlier runs for the past 10 days.
 3. Remove the known average difference between GEFS and the ERA5 data used in training.
 4. Read the past equatorial winds from NOAA's GEFS analysis.
-5. Calculate the height correction for each hour of the next 7 days.
+5. Calculate the height correction for each hour: days 1 to 7 from all inputs, days 8 to 28 from equatorial winds alone.
 6. Add it to the hourly levels and to each high and low tide.
-7. Shift each tide time to match, and apply the matching 90% ranges.
+7. Shift the tide times of the first 7 days to match, and apply the matching 90% ranges.
 
 If any input is missing or out of date, the standard forecast is returned with the flag `no_weather_correction`. A tide
 forecast is never blocked by missing weather.

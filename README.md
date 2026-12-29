@@ -290,7 +290,7 @@ The new model lives in `src/tide/` and runs with `uv run tide <command> --help`.
 | `tide fit --port haldia` | Fits the selected model on all QC-passed readings and saves a new version under `models/`. Add `--promote` to make it current; it re-runs the final backtest and refuses unless the promotion checks pass. |
 | `tide train --port haldia` | Runs QC, the audit, both selections and the final report, saves a version, and makes it current only if it passes the promotion rule. |
 | `tide predict --port haldia --start 2026-10-01 --hours 48` | Writes `hourly_water_levels.csv`, `predicted_tide_events.csv`, `tide_frequency.csv` and the chart. |
-| `tide predict ... --weather` | Optional. Corrects Haldia heights and ranges for up to 7 days using the latest NOAA forecast. |
+| `tide predict ... --weather` | Optional. Corrects Haldia heights for up to 28 days, and tide times for 7, using the latest NOAA data. |
 | `tide weather-build --port haldia` | Scores, calibrates and saves that correction in `models/haldia/weather.json`. |
 
 Times without a zone are read as IST. Heights are above chart datum (Survey of India).
@@ -307,11 +307,12 @@ downloads about 30 MB; later runs use `.cache/weather/`.
 - **What it does:** wind and pressure over the northern Bay of Bengal, and the past three months of winds along the
   equator, shift the predicted heights. Tide times move by a few minutes too: raised water brings tides earlier.
   The 90% ranges are recalculated for both.
-- **When it applies:** the 7 days from the newest NOAA GEFS run. Other times keep the standard forecast and carry
+- **When it applies:** the 28 days from the newest NOAA GEFS run. Days 8-28 use the equatorial winds alone, correct heights
+  only, and carry the flag `equatorial_winds_only`. Other times keep the standard forecast and carry
   the flag `no_weather_correction`, as does the whole forecast if the weather can't be read.
 - **How it was tested:** on 518 archived GEFS runs (2020-10 to 2024-12), with coefficients from earlier years only,
   96% of tides were within ±30 min and ±0.30 m, against 90% without it. 2020-2024 had been used in earlier
-  experiments, so new gauge readings are still needed to confirm this.
+  experiments, so new gauge readings are still needed to confirm this. On days 8-28 the share was 92-93%, against 90%.
 - **After changing the current model**, run `tide weather-build` again. A correction built for another model is refused.
 
 River flow (GloFAS) and rainfall were tested too and added nothing, so they are not used.

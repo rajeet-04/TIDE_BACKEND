@@ -9,7 +9,8 @@ how each change was made and tested, and what the results do and don't show.
   within 30 minutes and 30 cm. The September forecast managed 88.0% on the same tides.
 - **Heights improved most.** The average height error fell from 14.3 cm to 9.9 cm, about 31% less.
 - **Timing improved a little.** The average time error fell from 9.5 to 8.5 minutes.
-- **The best figures apply to the next 7 days only.** Beyond that, the standard forecast is used. It scores about 90%.
+- **The best figures apply to the next 7 days.** On days 8 to 28, equatorial winds alone raise the hit rate from 90.5% to
+  between 92.4% and 93.4%. After that, the standard forecast is used.
 - **New gauge readings are still needed.** The Haldia readings end in December 2024, and 2020–2024 was used in several
   experiments. Readings from 2025–26 would give an independent check.
 
