@@ -12,15 +12,15 @@ The September push contained two versions for Haldia:
 
 | Change | What it does | Commit |
 |---|---|---|
-| New training method | Each correction learns only from forecasts made with earlier years, as in real use | `67f396d2` |
-| Sea-level trend | The tide model now includes a gradual change in average water level | `67f396d2` |
-| Recalibrated 90% ranges | Ranges allow for differences between years | `67f396d2` |
-| Graphics card support | Neural networks can train on an NVIDIA card. This is optional: the CPU build of PyTorch is the default | `67f396d2` |
-| New current model | `20261228T143822Z-forward-…` passed all six promotion checks | `67f396d2` |
-| Local weather correction | Adjusts heights for wind and air pressure over the northern Bay of Bengal, up to 7 days ahead | `07285c1a` |
-| Equatorial winds | Adds past winds along the equator to that correction, which captures slow changes in sea level | `5aa5a0ca` |
-| Tide times | Moves tide times by a few minutes when the weather raises or lowers the water | `f9db4ddd` |
-| Days 8 to 28 | Corrects heights for three more weeks, using equatorial winds alone | Added after `a4a1dc0a` |
+| New training method | Each correction learns only from forecasts made with earlier years, as in real use | `62ec5d57` |
+| Sea-level trend | The tide model now includes a gradual change in average water level | `62ec5d57` |
+| Recalibrated 90% ranges | Ranges allow for differences between years | `62ec5d57` |
+| Graphics card support | Neural networks can train on an NVIDIA card. This is optional: the CPU build of PyTorch is the default | `62ec5d57` |
+| New current model | `20261228T143822Z-forward-…` passed all six promotion checks | `62ec5d57` |
+| Local weather correction | Adjusts heights for wind and air pressure over the northern Bay of Bengal, up to 7 days ahead | `e9f0b779` |
+| Equatorial winds | Adds past winds along the equator to that correction, which captures slow changes in sea level | `701225db` |
+| Tide times | Moves tide times by a few minutes when the weather raises or lowers the water | `2bda989f` |
+| Days 8 to 28 | Corrects heights for three more weeks, using equatorial winds alone | `30b6f931` |
 
 The weather correction is optional. Forecasts change only when `--weather` is added to the command.
 
