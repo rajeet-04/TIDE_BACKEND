@@ -32,7 +32,9 @@ def saved(current_model):  # noqa: F811
     coef[0] = 0.01
     data = {"base_version": current_model, "climatology": np.zeros((7, width)).tolist(), "scale": np.ones(width).tolist(),
             "coef": coef.tolist(), "gefs_offset": [0.0] * N,
-            "radius_m": {o: [0.1 * (d + 1) for d in range(7)] for o in weather.OUTPUTS}}
+            "radius_m": {o: [0.1 * (d + 1) for d in range(7)] for o in weather.OUTPUTS},
+            "radius_min": {o: [10.0 + d for d in range(7)] for o in ("high_time", "low_time")},
+            "timing": {"typical_range_m": 3.0, "High": [-20.0, 0.0], "Low": [-30.0, 0.0]}}
     weather.path("haldia").write_text(json.dumps(data))
     return data
 
@@ -77,13 +79,19 @@ def test_history_uses_only_runs_issued_by_then():
     assert (values == 1.0).all()
 
 
-def test_heights_and_ranges_move_and_times_do_not(saved):
+def test_heights_times_and_ranges_move(saved):
     plain = forecast.predict("haldia", ISSUE, hours=48)
     result, problem = weather.apply(plain, fetch=live(10.0))
     assert problem is None
     np.testing.assert_allclose(result.levels["height_m"], plain.levels["height_m"] + 0.1)
     np.testing.assert_allclose(result.events["height_m"], plain.events["height_m"] + 0.1)
-    assert (result.events["time_utc"] == plain.events["time_utc"]).all()
+    minutes = (result.events["time_utc"] - plain.events["time_utc"]).dt.total_seconds() / 60
+    np.testing.assert_allclose(minutes, np.where(plain.events["state"] == "High", -2.0, -3.0), atol=1e-6)   # 0.1 m higher
+    np.testing.assert_allclose(minutes, result.events["weather_time_shift_minutes"], atol=1e-6)
+    assert (result.events["time_ist"] == result.events["time_utc"]).all()
+    spread = (result.events["time_upper_utc"] - result.events["time_lower_utc"]).dt.total_seconds() / 120
+    assert set(spread.round(6)) == {10.0, 11.0}
+    assert result.frequency["event_times_utc"][0] != plain.frequency["event_times_utc"][0]
     half = (result.levels["upper_90"] - result.levels["lower_90"]) / 2
     np.testing.assert_allclose(half, [0.1] * 24 + [0.2] * 24)
     assert (result.levels["flags"] == "").all()
@@ -98,6 +106,10 @@ def test_only_seven_days_are_corrected(saved):
     assert (result.levels["flags"].str.contains(weather.NO_WEATHER).to_numpy() == ~inside).all()
     for column in ("height_m", "lower_90", "upper_90"):
         np.testing.assert_allclose(result.levels.loc[~inside, column], plain.levels.loc[~inside, column])
+    late = result.events["flags"].str.contains(weather.NO_WEATHER)
+    assert late.any() and not late.all()
+    for column in ("time_utc", "time_lower_utc", "time_upper_utc", "height_m"):
+        assert (result.events.loc[late, column] == plain.events.loc[late, column]).all()
 
 
 def offline(now):
@@ -133,20 +145,40 @@ def test_files_gain_a_column_only_with_weather(saved, tmp_path):
 
 def test_replay_never_learns_from_the_year_a_run_was_issued_in():
     rng = np.random.default_rng(2)
-    hours = pd.date_range("2019-07-01", "2021-01-20 23:00", freq="1h", tz="UTC")
+    hours = pd.date_range("2018-07-01", "2021-01-20 23:00", freq="1h", tz="UTC")
     era5 = pd.DataFrame(rng.normal(size=(len(hours), N)), index=hours, columns=weather.INPUTS)
-    days = pd.date_range("2019-01-01", "2021-01-20", freq="1D", tz="UTC")
+    days = pd.date_range("2018-01-01", "2021-01-20", freq="1D", tz="UTC")
     daily = pd.DataFrame(rng.normal(size=(len(days), len(weather.REMOTE))), index=days, columns=weather.REMOTE)
     last = pd.Timestamp("2020-12-30", tz="UTC")
     archive = {t: era5.loc[t:t + pd.Timedelta(hours=189)].to_numpy() for t in pd.date_range(end=last, periods=45, freq="3D")}
-    tides = pd.DataFrame({"time_utc": hours[:1], "state": ["High"], "height_error": [0.0], "time_ok": [True]})
+    when = pd.date_range(hours[0], hours[-1], freq="6h", tz="UTC")
+    tides = pd.DataFrame({"time_utc": when, "state": np.resize(["High", "Low"], len(when)), "range": rng.uniform(2, 5, len(when)),
+                          "height_error": 0.0, "time_error": rng.normal(size=len(when))})
     residual = pd.Series(rng.normal(size=len(hours)), index=hours)
     later = residual.copy()
     later.loc["2020-06-01":"2020-12-31 18:00"] += 5 * era5.loc["2020-06-01":"2020-12-31 18:00", weather.INPUTS[0]]
 
-    def january(values):
-        table = weather.replay(values, tides, era5, archive, daily)
-        return table[(table["issued"] == last) & (table["year"] == 2021)]["correction"].to_numpy()
+    moved = tides.assign(time_error=tides["time_error"].where(tides["time_utc"] < "2020-01-01", 40.0))
 
-    assert len(january(residual)) > 100
-    np.testing.assert_array_equal(january(residual), january(later))
+    def january(values, events):
+        table = weather.replay(values, events, era5, archive, daily)
+        return table[(table["issued"] == last) & (table["year"] == 2021)][["correction", "time_shift"]].to_numpy()
+
+    before = january(residual, tides)
+    assert len(before) > 100
+    np.testing.assert_array_equal(before, january(later, moved))
+
+
+def test_timing_recovers_a_known_shift():
+    rng = np.random.default_rng(3)
+    states, rise, ranges = np.resize(["High", "Low"], 4000), rng.normal(0, 0.15, 4000), rng.uniform(2, 5, 4000)
+    late = np.where(states == "High", -20 * rise, -30 * rise + 5 * rise * (ranges - 3.5)) + rng.normal(0, 1, 4000)
+    timing = weather.TideTiming.fit(states, rise, ranges, late)
+    np.testing.assert_allclose(timing.predict(["High", "Low"], np.array([0.1, 0.1]), np.array([3.5, 3.5])), [-2, -3], atol=0.2)
+    assert timing.predict(["Low"], np.array([9.0]), np.array([np.nan]))[0] == -weather.MAX_TIME_SHIFT
+
+
+def test_tide_range_skips_missing_tides():
+    times = pd.to_datetime(["2026-01-01 00:00", "2026-01-01 06:00", "2026-01-02 06:00", "2026-01-02 12:00"], utc=True)
+    np.testing.assert_allclose(weather.tide_ranges(times, [5.0, 1.0, 4.0, 2.0]), [4, 4, 2, 2])
+    assert np.isnan(weather.tide_ranges(times[:1], [5.0])).all()

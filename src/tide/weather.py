@@ -3,7 +3,8 @@
 Wind and pressure over the northern Bay of Bengal move Haldia's water level within days. Winds along
 the equator raise or lower the whole bay over weeks to months, so their past values are known in time.
 A ridge regression learns both links from past weather and the residuals of one-year-ahead forecasts.
-At forecast time it runs on NOAA GEFS data. It changes heights only, never tide times.
+At forecast time it runs on NOAA GEFS data. Tides also arrive a few minutes earlier when the water
+is raised, and later when it is lowered, so tide times are shifted in proportion to the correction.
 
 - fit and scored by `build`, which writes models/<port>/weather.json
 - applied by `apply`, on request (`tide predict --weather`)
@@ -20,7 +21,8 @@ import numpy as np
 import pandas as pd
 
 from tide import registry
-from tide.ports import DATA_DIR, ROOT, ist_years
+from tide.events import HEIGHT_GATE_M, TIME_GATE_MINUTES
+from tide.ports import DATA_DIR, IST, ROOT, ist_years
 
 SITES = {"mouth": (21.5, 88.25), "bay": (20.0, 88.5), "odisha": (19.5, 87.0)}
 INPUTS = [f"{site}_{kind}" for site in SITES for kind in ("tx", "ty", "p")]  # wind stress (m2/s2), pressure (hPa)
@@ -34,6 +36,10 @@ HISTORY = 260                    # hours of weather needed before the forecast i
 STEP = 72                        # history is stitched from the first 72 h of runs issued 3 days apart
 MAX_HOURS = 168
 OUTPUTS = ("level", "high_height", "low_height")
+TIME_OUTPUTS = {"high_height": "high_time", "low_height": "low_time"}
+TIMING_RIDGE = 0.03              # chosen on 2013-2019
+TIMING_FIRST_YEAR = 2010         # the first year with two earlier years to learn the height correction from
+MAX_TIME_SHIFT = 30.0            # minutes
 NO_WEATHER = "no_weather_correction"
 GEFS_URL = "https://data.dynamical.org/noaa/gefs/forecast-35-day/latest.zarr"
 ANALYSIS_URL = "https://data.dynamical.org/noaa/gefs/analysis/latest.zarr"
@@ -90,6 +96,42 @@ class WeatherModel:
         return ((x - _season(times) @ self.climatology) / self.scale) @ self.coef
 
 
+def tide_ranges(times, heights) -> np.ndarray:
+    """Metres between each tide and the one before it, or the one after when the one before is missing."""
+    hours = (pd.DatetimeIndex(times) - pd.Timestamp("2000-01-01", tz="UTC")) / pd.Timedelta(hours=1)
+    gaps, steps = np.diff(np.asarray(hours, dtype=float)), np.abs(np.diff(np.asarray(heights, dtype=float)))
+    steps = np.where((gaps > 0) & (gaps < 9), steps, np.nan)
+    before, after = np.r_[np.nan, steps], np.r_[steps, np.nan]
+    return np.where(np.isfinite(before), before, after)[:len(gaps) + 1]
+
+
+@dataclass
+class TideTiming:
+    """Minutes to add to predicted tide times, from the height correction (m) and the tide's range (m)."""
+    typical_range: float
+    coef: dict[str, np.ndarray]
+
+    def _inputs(self, correction, ranges) -> np.ndarray:
+        ranges = np.where(np.isfinite(ranges), ranges, self.typical_range)
+        return np.column_stack([correction, correction * (ranges - self.typical_range)])
+
+    @classmethod
+    def fit(cls, states, correction, ranges, late) -> "TideTiming":
+        """late is observed minus predicted time in minutes."""
+        model = cls(float(np.nanmean(ranges)), {})
+        x = model._inputs(correction, ranges)
+        for state in ("High", "Low"):
+            used = (np.asarray(states) == state) & np.isfinite(x).all(axis=1) & np.isfinite(late)
+            scale = x[used].std(axis=0)
+            a, y = x[used] / scale, late[used]
+            model.coef[state] = np.linalg.solve(a.T @ a + TIMING_RIDGE * len(a) * np.eye(2), a.T @ (y - y.mean())) / scale
+        return model
+
+    def predict(self, states, correction, ranges) -> np.ndarray:
+        x, high = self._inputs(correction, ranges), np.asarray(states) == "High"
+        return np.clip(np.where(high, x @ self.coef["High"], x @ self.coef["Low"]), -MAX_TIME_SHIFT, MAX_TIME_SHIFT)
+
+
 def ensemble_inputs(u: np.ndarray, v: np.ndarray, pressure_pa: np.ndarray) -> np.ndarray:
     """Hourly INPUTS from 3-hourly GEFS (member, lead, site) arrays. Stress is averaged after squaring."""
     speed = np.hypot(u, v)
@@ -143,16 +185,21 @@ def replay(residual: pd.Series, events: pd.DataFrame, era5: pd.DataFrame, runs: 
     """Score archived runs as if live. Coefficients use the years before the issue date; the GEFS offset uses runs
     at least 9 days old, because ERA5 is published about 5 days late.
 
-    events needs time_utc (predicted), state, height_error (predicted minus observed) and time_ok."""
+    events needs time_utc (predicted), state, range (m), and height_error and time_error (predicted minus
+    observed, metres and minutes)."""
     years = np.asarray(ist_years(era5.index))
     known = residual.reindex(era5.index).to_numpy()
     offset = offsets(runs, era5)
     x = design(era5.index, era5.to_numpy(), daily)
     models, rows = {}, []
-    hourly = pd.DataFrame({"time": era5.index, "output": "level", "error": -known, "time_ok": True})
+    hourly = pd.DataFrame({"time": era5.index, "output": "level", "error": -known, "time_error": np.nan})
+    # What the height correction would have been at each past tide, learning only from the years before it.
+    past_tides = pastcast(events, era5, x, known, models)
+    timings = {}
     tides = pd.DataFrame({"time": pd.DatetimeIndex(events["time_utc"]).floor("1h"),
                           "output": np.where(events["state"] == "High", "high_height", "low_height"),
-                          "error": events["height_error"].to_numpy(), "time_ok": events["time_ok"].to_numpy()})
+                          "error": events["height_error"].to_numpy(), "time_error": events["time_error"].to_numpy(),
+                          "range": events["range"].to_numpy()})
     truth = pd.concat([hourly, tides], ignore_index=True).dropna(subset=["error"])
     for issue in sorted(runs):
         earlier = offset[offset.index <= issue - pd.Timedelta(days=9)]
@@ -167,13 +214,43 @@ def replay(residual: pd.Series, events: pd.DataFrame, era5: pd.DataFrame, runs: 
         if cutoff not in models:
             past = years < cutoff
             models[cutoff] = WeatherModel.fit(era5.index[past], x[past], known[past])
+        if cutoff not in timings:
+            timings[cutoff] = _timing(events[past_tides["year"].to_numpy() < cutoff], past_tides[past_tides["year"] < cutoff])
         scored = target <= years.max()
         rows.append(pd.DataFrame({"issued": issue, "time": times[ahead][scored],
-                                  "day": np.arange(MAX_HOURS)[scored] // 24 + 1, "year": target[scored],
+                                  "day": np.arange(MAX_HOURS)[scored] // 24 + 1, "year": target[scored], "cutoff": cutoff,
                                   "correction": models[cutoff].predict(times, local)[ahead][scored]}))
     table = pd.concat(rows, ignore_index=True).dropna().merge(truth, on="time")
     table["corrected"] = table["error"] + table["correction"]
+    table["time_shift"] = 0.0
+    for cutoff, timing in timings.items():
+        at = ((table["cutoff"] == cutoff) & (table["output"] != "level")).to_numpy()
+        part = table[at]
+        table.loc[at, "time_shift"] = timing.predict(np.where(part["output"] == "high_height", "High", "Low"),
+                                                     part["correction"].to_numpy(), part["range"].to_numpy())
+    table["time_corrected"] = table["time_error"] + table["time_shift"]
     return table
+
+
+def pastcast(events: pd.DataFrame, era5: pd.DataFrame, x: np.ndarray, known: np.ndarray, models: dict) -> pd.DataFrame:
+    """Out-of-sample height corrections from past weather at each tide, with the tide's year."""
+    years = np.asarray(ist_years(era5.index))
+    correction = np.full(len(years), np.nan)
+    for year in np.unique(years):
+        past, now = years < year, years == year
+        if year < TIMING_FIRST_YEAR or not np.isfinite(x[past]).all(axis=1).any():
+            continue
+        if year not in models:
+            models[year] = WeatherModel.fit(era5.index[past], x[past], known[past])
+        correction[now] = models[year].predict(era5.index[now], x[now])
+    when = pd.DatetimeIndex(events["time_utc"])
+    return pd.DataFrame({"year": np.asarray(ist_years(when)),
+                         "correction": pd.Series(correction, era5.index).reindex(when.floor("1h")).to_numpy()})
+
+
+def _timing(events: pd.DataFrame, past: pd.DataFrame) -> TideTiming:
+    return TideTiming.fit(events["state"], past["correction"].to_numpy(), events["range"].to_numpy(),
+                          -events["time_error"].to_numpy())
 
 
 def _radius(errors: np.ndarray, years: np.ndarray, level: float = 0.9) -> float:
@@ -186,17 +263,25 @@ def _radius(errors: np.ndarray, years: np.ndarray, level: float = 0.9) -> float:
     return float(np.quantile(size, level) + np.sqrt(len(blocks) - 1) * np.std(left_out))
 
 
+def _outcomes(table: pd.DataFrame) -> pd.DataFrame:
+    """Corrected errors of every output: levels and heights in metres, tide times in minutes."""
+    columns = ["day", "year", "output", "corrected"]
+    times = table[table["output"] != "level"]
+    times = times.assign(output=times["output"].map(TIME_OUTPUTS), corrected=times["time_corrected"])
+    return pd.concat([table[columns], times[columns]], ignore_index=True)
+
+
 def calibrate(table: pd.DataFrame) -> dict[str, list[float]]:
-    """90% half-widths in metres for each output, by day ahead."""
-    return {o: [_radius(p["corrected"].to_numpy(), p["year"].to_numpy())
-                for _, p in table[table["output"] == o].groupby("day")] for o in OUTPUTS}
+    """90% half-widths by day ahead, in metres for levels and heights and minutes for times."""
+    return {o: [_radius(p["corrected"].to_numpy(), p["year"].to_numpy()) for _, p in part.groupby("day")]
+            for o, part in _outcomes(table).groupby("output")}
 
 
 def coverage(table: pd.DataFrame) -> pd.DataFrame:
     """Share inside the 90% range when each year is scored with ranges from earlier years only."""
     rows = []
     for year in sorted(table["year"].unique())[1:]:
-        now, radii = table[table["year"] == year], calibrate(table[table["year"] < year])
+        now, radii = _outcomes(table[table["year"] == year]), calibrate(table[table["year"] < year])
         for output, part in now.groupby("output"):
             width = np.asarray(radii[output])[part["day"].to_numpy() - 1]
             rows.append({"year": int(year), "output": output, "covered": int((part["corrected"].abs() <= width).sum()),
@@ -206,16 +291,28 @@ def coverage(table: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([pooled, out], ignore_index=True).assign(covered_pct=lambda t: 100 * t["covered"] / t["n"])
 
 
-def scores(table: pd.DataFrame, gate: float = 0.30) -> pd.DataFrame:
-    """Joint hits and height error by day ahead, without and with the correction, on the same tides."""
+def scores(table: pd.DataFrame, gate: float = HEIGHT_GATE_M) -> pd.DataFrame:
+    """Joint hits, height and time errors by day ahead, without and with the correction, on the same tides."""
     tides = table[table["output"] != "level"]
     def row(part):
-        ok = part["time_ok"].astype(bool)
+        ok, ok_weather = (part[c].abs() <= TIME_GATE_MINUTES for c in ("time_error", "time_corrected"))
         return pd.Series({"tides": len(part), "joint_pct": 100 * (ok & (part["error"].abs() <= gate)).mean(),
-                          "joint_weather_pct": 100 * (ok & (part["corrected"].abs() <= gate)).mean(),
+                          "joint_weather_pct": 100 * (ok_weather & (part["corrected"].abs() <= gate)).mean(),
                           "height_mae_cm": 100 * part["error"].abs().mean(),
-                          "height_mae_weather_cm": 100 * part["corrected"].abs().mean()})
-    return tides.groupby("day")[["error", "corrected", "time_ok"]].apply(row)
+                          "height_mae_weather_cm": 100 * part["corrected"].abs().mean(),
+                          "time_mae_min": part["time_error"].abs().mean(),
+                          "time_mae_weather_min": part["time_corrected"].abs().mean()})
+    return tides.groupby("day")[["error", "corrected", "time_error", "time_corrected"]].apply(row)
+
+
+def past_tides(events: pd.DataFrame) -> pd.DataFrame:
+    """The events `replay` needs, from one-year-ahead backtest rows."""
+    seen = events[(events["horizon"] == 1) & (events["kind"] == "observed") & events["predicted_time_utc"].notna()]
+    seen = seen.sort_values("predicted_time_utc")
+    return pd.DataFrame({"time_utc": pd.DatetimeIndex(seen["predicted_time_utc"]), "state": seen["state"].to_numpy(),
+                         "range": tide_ranges(seen["predicted_time_utc"], seen["predicted_height_m"]),
+                         "height_error": seen["height_error_m"].to_numpy(dtype=float),
+                         "time_error": seen["time_error_minutes"].to_numpy(dtype=float)})
 
 
 def path(slug: str) -> Path:
@@ -225,7 +322,6 @@ def path(slug: str) -> Path:
 def build(slug: str, n_jobs: int = 1) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Replay the archive, calibrate ranges, fit on every year and save. Returns scores and coverage."""
     from tide import backtest, forward
-    from tide.events import TIME_GATE_MINUTES
 
     version, fitted, metadata, _ = registry.load_current(slug)
     if "recipe" not in metadata:
@@ -242,18 +338,19 @@ def build(slug: str, n_jobs: int = 1) -> tuple[pd.DataFrame, pd.DataFrame]:
     residual = pd.Series((hours["observed_m"] - hours["predicted_m"]).to_numpy(),
                          pd.DatetimeIndex(hours["time_utc"]).floor("1h"))
     residual = residual[~residual.index.duplicated()]
-    seen = events[(events["horizon"] == 1) & (events["kind"] == "observed") & events["predicted_time_utc"].notna()]
-    tides = pd.DataFrame({"time_utc": seen["predicted_time_utc"], "state": seen["state"],
-                          "height_error": seen["height_error_m"],
-                          "time_ok": seen["time_error_minutes"].abs() <= TIME_GATE_MINUTES})
+    tides = past_tides(events)
     runs, daily = load_archive(), load_equator()
     table = replay(residual, tides, era5, runs, daily)
-    model = WeatherModel.fit(era5.index, design(era5.index, era5.to_numpy(), daily), residual.reindex(era5.index).to_numpy())
-    result, covered = scores(table), coverage(table)
+    x, known = design(era5.index, era5.to_numpy(), daily), residual.reindex(era5.index).to_numpy()
+    model = WeatherModel.fit(era5.index, x, known)
+    timing = _timing(tides, pastcast(tides, era5, x, known, {}))
+    result, covered, radius = scores(table), coverage(table), calibrate(table)
     saved = {"base_version": version, "inputs": INPUTS, "windows": WINDOWS, "remote": REMOTE,
              "remote_windows": REMOTE_WINDOWS, "remote_lag_days": REMOTE_LAG, "ridge": RIDGE,
              "climatology": model.climatology.tolist(), "scale": model.scale.tolist(), "coef": model.coef.tolist(),
-             "gefs_offset": offsets(runs, era5).mean().tolist(), "radius_m": calibrate(table),
+             "gefs_offset": offsets(runs, era5).mean().tolist(), "radius_m": {o: radius[o] for o in OUTPUTS},
+             "radius_min": {o: radius[o] for o in TIME_OUTPUTS.values()},
+             "timing": {"typical_range_m": timing.typical_range, **{s: c.tolist() for s, c in timing.coef.items()}},
              "scores": result.reset_index().to_dict("records"), "coverage": covered.to_dict("records"),
              "attribution": "Contains modified Copernicus Climate Change Service information (ERA5). "
                             "NOAA GEFS data processed by dynamical.org (CC BY 4.0)."}
@@ -350,12 +447,14 @@ def _flagged(flags: pd.Series, where) -> pd.Series:
 
 
 def apply(forecast, *, fetch=fetch_live, now: pd.Timestamp | None = None):
-    """The forecast with weather-corrected heights and ranges for 7 days from the newest GEFS run.
+    """The forecast with weather-corrected heights, tide times and ranges for 7 days from the newest GEFS run.
 
     Other times keep their original values and carry the flag `no_weather_correction`. So does the
     whole forecast when the correction, its base model or the weather is unavailable."""
+    from tide.forecast import frequency
+
     levels, events = forecast.levels.copy(), forecast.events.copy()
-    levels["weather_correction_m"], events["weather_correction_m"] = 0.0, 0.0
+    levels["weather_correction_m"], events["weather_correction_m"], events["weather_time_shift_minutes"] = 0.0, 0.0, 0.0
     note = None
     try:
         saved = json.loads(path(forecast.port).read_text())
@@ -374,11 +473,17 @@ def apply(forecast, *, fetch=fetch_live, now: pd.Timestamp | None = None):
             table["flags"] = _flagged(table["flags"], np.ones(len(table), dtype=bool))
         return replace(forecast, levels=levels, events=events), note
 
-    def correct(table, height, lower, upper, radii):
+    def reach(table):
         lead = ((table["time_utc"] - issue) / pd.Timedelta(hours=1)).to_numpy(dtype=float)
-        inside = (lead >= 0) & (lead < MAX_HOURS)
+        return lead, (lead >= 0) & (lead < MAX_HOURS)
+
+    def widths(lead, radii):
+        return radii[np.arange(len(lead)), np.clip(lead // 24, 0, MAX_HOURS // 24 - 1).astype(int)] if len(lead) else lead
+
+    def correct(table, height, lower, upper, radii):
+        lead, inside = reach(table)
         shift = np.where(inside, np.interp(lead, np.arange(MAX_HOURS), values), 0.0)
-        width = radii[np.arange(len(table)), np.clip(lead // 24, 0, MAX_HOURS // 24 - 1).astype(int)] if len(table) else lead
+        width = widths(lead, radii)
         table["weather_correction_m"] = shift
         table[height] = table[height] + shift
         table[lower] = np.where(inside, table[height] - width, table[lower])
@@ -387,6 +492,17 @@ def apply(forecast, *, fetch=fetch_live, now: pd.Timestamp | None = None):
 
     radius = {k: np.asarray(v) for k, v in saved["radius_m"].items()}
     correct(levels, "height_m", "lower_90", "upper_90", np.tile(radius["level"], (len(levels), 1)))
-    by_state = np.where((events["state"] == "High").to_numpy()[:, None], radius["high_height"], radius["low_height"])
-    correct(events, "height_m", "height_lower_m", "height_upper_m", by_state)
-    return replace(forecast, levels=levels, events=events), note
+    if len(events):
+        high = (events["state"] == "High").to_numpy()[:, None]
+        ranges = tide_ranges(events["time_utc"], events["height_m"])
+        lead, inside = reach(events)
+        correct(events, "height_m", "height_lower_m", "height_upper_m", np.where(high, radius["high_height"], radius["low_height"]))
+        timing = TideTiming(saved["timing"]["typical_range_m"], {s: np.asarray(saved["timing"][s]) for s in ("High", "Low")})
+        minutes = np.where(inside, timing.predict(events["state"], events["weather_correction_m"].to_numpy(), ranges), 0.0)
+        spread = pd.to_timedelta(widths(lead, np.where(high, *(saved["radius_min"][o] for o in TIME_OUTPUTS.values()))), unit="min")
+        events["weather_time_shift_minutes"] = minutes
+        events["time_utc"] = events["time_utc"] + pd.to_timedelta(minutes, unit="min")
+        events["time_ist"] = events["time_utc"].dt.tz_convert(IST)
+        events["time_lower_utc"] = events["time_lower_utc"].where(~inside, events["time_utc"] - spread)
+        events["time_upper_utc"] = events["time_upper_utc"].where(~inside, events["time_utc"] + spread)
+    return replace(forecast, levels=levels, events=events, frequency=frequency(events)), note

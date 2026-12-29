@@ -59,7 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
     pred.add_argument("--out-dir", type=Path)
     pred.add_argument("--version", help="preview a saved model without making it current")
     pred.add_argument("--weather", action="store_true",
-                      help="correct heights with the latest NOAA GEFS forecast, up to 7 days ahead")
+                      help="correct heights and tide times with the latest NOAA GEFS forecast, up to 7 days ahead")
     pred.set_defaults(handler=_predict)
 
     build = _port(commands.add_parser("weather-build", help="score, calibrate and save the optional weather correction"))

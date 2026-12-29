@@ -634,62 +634,107 @@
    0.22787317228034912
   ]
  },
+ "radius_min": {
+  "high_time": [
+   17.532911564087726,
+   18.921011223514974,
+   18.780515158920544,
+   17.591471369693487,
+   18.82298971604088,
+   18.46069868207228,
+   17.604314633127903
+  ],
+  "low_time": [
+   19.382947675086278,
+   19.309813924380748,
+   18.69919021373924,
+   19.895779580340708,
+   19.15465064619801,
+   18.921903540216682,
+   19.676059001246376
+  ]
+ },
+ "timing": {
+  "typical_range_m": 3.798225294925546,
+  "High": [
+   -19.433295321709743,
+   1.770428228792976
+  ],
+  "Low": [
+   -30.0754410738351,
+   -3.6677737420014465
+  ]
+ },
  "scores": [
   {
    "day": 1,
    "tides": 1833.0,
    "joint_pct": 90.94380796508456,
-   "joint_weather_pct": 96.61756683033279,
-   "height_mae_cm": 13.741886738065956,
-   "height_mae_weather_cm": 9.514495221316352
+   "joint_weather_pct": 96.78123295144572,
+   "height_mae_cm": 13.741886738065975,
+   "height_mae_weather_cm": 9.514495221316361,
+   "time_mae_min": 8.657850793100755,
+   "time_mae_weather_min": 8.372045810391443
   },
   {
    "day": 2,
    "tides": 1853.0,
    "joint_pct": 89.53049109552079,
-   "joint_weather_pct": 96.3302752293578,
-   "height_mae_cm": 13.463007560217017,
-   "height_mae_weather_cm": 9.488069750458147
+   "joint_weather_pct": 96.60010793308149,
+   "height_mae_cm": 13.463007560217024,
+   "height_mae_weather_cm": 9.488069750458147,
+   "time_mae_min": 8.949280579493054,
+   "time_mae_weather_min": 8.572104031210959
   },
   {
    "day": 3,
    "tides": 1847.0,
    "joint_pct": 89.7671900378993,
-   "joint_weather_pct": 96.04764482945318,
-   "height_mae_cm": 13.982645757405681,
-   "height_mae_weather_cm": 9.930259484988712
+   "joint_weather_pct": 96.3183540877098,
+   "height_mae_cm": 13.982645757405695,
+   "height_mae_weather_cm": 9.930259484988724,
+   "time_mae_min": 8.698981931717695,
+   "time_mae_weather_min": 8.35009624989471
   },
   {
    "day": 4,
    "tides": 1829.0,
    "joint_pct": 90.92400218698742,
-   "joint_weather_pct": 96.11809732094041,
-   "height_mae_cm": 13.72931383794554,
-   "height_mae_weather_cm": 9.872285074245974
+   "joint_weather_pct": 96.33679606342264,
+   "height_mae_cm": 13.72931383794556,
+   "height_mae_weather_cm": 9.872285074245974,
+   "time_mae_min": 8.663733912431802,
+   "time_mae_weather_min": 8.413275212752032
   },
   {
    "day": 5,
    "tides": 1849.0,
    "joint_pct": 89.50784207679827,
-   "joint_weather_pct": 95.83558680367766,
-   "height_mae_cm": 13.460805080492785,
-   "height_mae_weather_cm": 9.951196267888195
+   "joint_weather_pct": 95.99783666846943,
+   "height_mae_cm": 13.460805080492797,
+   "height_mae_weather_cm": 9.95119626788819,
+   "time_mae_min": 8.957006160901189,
+   "time_mae_weather_min": 8.603336104891971
   },
   {
    "day": 6,
    "tides": 1843.0,
    "joint_pct": 89.74498100922409,
-   "joint_weather_pct": 95.60499186109604,
-   "height_mae_cm": 13.981839043578262,
-   "height_mae_weather_cm": 10.450051592595276
+   "joint_weather_pct": 95.87628865979381,
+   "height_mae_cm": 13.98183904357827,
+   "height_mae_weather_cm": 10.450051592595273,
+   "time_mae_min": 8.703079990059424,
+   "time_mae_weather_min": 8.408353733739208
   },
   {
    "day": 7,
    "tides": 1825.0,
    "joint_pct": 90.9041095890411,
-   "joint_weather_pct": 95.83561643835617,
-   "height_mae_cm": 13.718320196877823,
-   "height_mae_weather_cm": 10.333977616590648
+   "joint_weather_pct": 95.94520547945206,
+   "height_mae_cm": 13.718320196877839,
+   "height_mae_weather_cm": 10.333977616590671,
+   "time_mae_min": 8.661872689188073,
+   "time_mae_weather_min": 8.462127789316446
   }
  ],
  "coverage": [
@@ -699,6 +744,13 @@
    "n": 4936,
    "year": "all",
    "covered_pct": 88.73581847649919
+  },
+  {
+   "output": "high_time",
+   "covered": 4682,
+   "n": 4936,
+   "year": "all",
+   "covered_pct": 94.85413290113452
   },
   {
    "output": "level",
@@ -715,11 +767,25 @@
    "covered_pct": 92.78329616866004
   },
   {
+   "output": "low_time",
+   "covered": 4573,
+   "n": 4933,
+   "year": "all",
+   "covered_pct": 92.70220960875734
+  },
+  {
    "output": "high_height",
    "covered": 1416,
    "n": 1645,
    "year": 2022,
    "covered_pct": 86.0790273556231
+  },
+  {
+   "output": "high_time",
+   "covered": 1571,
+   "n": 1645,
+   "year": 2022,
+   "covered_pct": 95.5015197568389
   },
   {
    "output": "level",
@@ -736,11 +802,25 @@
    "covered_pct": 93.72716199756394
   },
   {
+   "output": "low_time",
+   "covered": 1495,
+   "n": 1642,
+   "year": 2022,
+   "covered_pct": 91.04750304506699
+  },
+  {
    "output": "high_height",
    "covered": 1447,
    "n": 1644,
    "year": 2023,
    "covered_pct": 88.01703163017032
+  },
+  {
+   "output": "high_time",
+   "covered": 1561,
+   "n": 1644,
+   "year": 2023,
+   "covered_pct": 94.95133819951339
   },
   {
    "output": "level",
@@ -757,11 +837,25 @@
    "covered_pct": 94.52554744525547
   },
   {
+   "output": "low_time",
+   "covered": 1526,
+   "n": 1644,
+   "year": 2023,
+   "covered_pct": 92.82238442822384
+  },
+  {
    "output": "high_height",
    "covered": 1517,
    "n": 1647,
    "year": 2024,
    "covered_pct": 92.10686095931997
+  },
+  {
+   "output": "high_time",
+   "covered": 1550,
+   "n": 1647,
+   "year": 2024,
+   "covered_pct": 94.11050394656952
   },
   {
    "output": "level",
@@ -776,6 +870,13 @@
    "n": 1647,
    "year": 2024,
    "covered_pct": 90.10321797207042
+  },
+  {
+   "output": "low_time",
+   "covered": 1552,
+   "n": 1647,
+   "year": 2024,
+   "covered_pct": 94.23193685488768
   }
  ],
  "attribution": "Contains modified Copernicus Climate Change Service information (ERA5). NOAA GEFS data processed by dynamical.org (CC BY 4.0)."
