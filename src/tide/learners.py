@@ -16,6 +16,8 @@ LGBM = dict(n_estimators=500, learning_rate=0.03, subsample=0.8, subsample_freq=
 
 def _device(torch=None) -> str:
     """Resolve the shared device setting; auto falls back on CPU-only hosts."""
+    # Deterministic CUDA arithmetic needs this on some versions. It must be set before CUDA starts.
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     requested = os.environ.get("TIDE_DEVICE", "auto").lower()
     if requested not in {"auto", "cpu", "cuda"}:
         raise ValueError("TIDE_DEVICE must be auto, cpu, or cuda")

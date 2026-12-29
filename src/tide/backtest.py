@@ -15,6 +15,7 @@ import pandas as pd
 from joblib import Parallel, delayed, parallel_config
 
 from tide.events import coverage, extra_events, find_events, match_events, model_events, summarize
+from tide.learners import _device
 from tide.ports import IST, ROOT, SEASONS, ist_year_start, ist_years, season_of
 from tide.store import load_gauge
 
@@ -61,8 +62,8 @@ class FittedLevels:
 def run(port_slug: str, candidate: Candidate, fold_list: list[Fold], *, n_jobs: int = 1) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Score a candidate on the folds, fitting once per origin.
 
-    Results are cached under .cache/backtest, keyed by the code and the QC-passed data, so a
-    change to either refits. Returns two tables:
+    Results are cached under .cache/backtest, keyed by the code, the training device and the
+    QC-passed data, so a change to any of them refits. Returns two tables:
     - event rows: kind 'observed' for each observed event, 'extra' for each unclaimed prediction
     - hourly rows: observed and predicted level at every QC-passed reading"""
     gauge = load_gauge(port_slug, passed_only=True)
@@ -85,7 +86,10 @@ def run(port_slug: str, candidate: Candidate, fold_list: list[Fold], *, n_jobs: 
             pd.concat([p[1] for p in parts], ignore_index=True))
 
 def _cache_key(gauge: pd.DataFrame) -> str:
+    import torch
+
     digest = hashlib.sha256()
+    digest.update(f"device={_device(torch)}".encode())   # CPU and CUDA fits differ slightly
     for library in LIBRARIES:  # upgrades change results
         digest.update(f"{library}={version(library)}".encode())
     for path in [ROOT / "src" / "tide" / f"{m}.py" for m in RESULT_MODULES] + [ROOT / "src" / "utide_event_model.py"]:
