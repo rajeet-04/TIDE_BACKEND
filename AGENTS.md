@@ -28,6 +28,7 @@ On days 8-28, `--weather` raises the hit rate from 90.5% to 92.4-93.4% (7,052 ti
 4. Fixes to the replay cutoff, device-specific backtest caches and CUDA setup.
 5. Security updates: PyTorch 2.14.1 and Pillow 13.0.0. No critical alerts were open on 29 December.
 6. Report in `docs/haldia-december-2026/`. Decisions and rejected ideas are in `bmad-output/decision-log.md`.
+   `src/plot_haldia_validation.py` draws its graphs.
 
 Tested and rejected: river flow, rainfall, the Visakhapatnam gauge, climate indices.
 
@@ -57,4 +58,5 @@ Tested and rejected: river flow, rainfall, the Visakhapatnam gauge, climate indi
 - Tests: `uv run pytest` (152 tests, under a minute once caches exist).
 - Use a branch and a pull request for code changes. Merge only when asked.
 - This repository is public. Keep API keys out of it: the Copernicus key belongs in `~/.cdsapirc`.
-- No AI attribution in commits, pull requests or reports.
+- No AI attribution in commits, pull requests or reports. The one exception is the "Use of AI" section in
+  `docs/haldia-december-2026/08-references-and-ai-use.md`, which must stay.

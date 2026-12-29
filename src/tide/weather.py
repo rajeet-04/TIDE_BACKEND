@@ -344,6 +344,7 @@ def past_tides(events: pd.DataFrame) -> pd.DataFrame:
     seen = seen.sort_values("predicted_time_utc")
     return pd.DataFrame({"time_utc": pd.DatetimeIndex(seen["predicted_time_utc"]), "state": seen["state"].to_numpy(),
                          "range": tide_ranges(seen["predicted_time_utc"], seen["predicted_height_m"]),
+                         "height": seen["predicted_height_m"].to_numpy(dtype=float),
                          "height_error": seen["height_error_m"].to_numpy(dtype=float),
                          "time_error": seen["time_error_minutes"].to_numpy(dtype=float)})
 
@@ -352,10 +353,10 @@ def path(slug: str) -> Path:
     return registry.MODELS_DIR / slug / "weather.json"
 
 
-def build(slug: str, n_jobs: int = 1) -> list[pd.DataFrame]:
-    """Replay the archive, calibrate ranges, fit on every year and save.
+def hindcast(slug: str, n_jobs: int = 1) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """The current model's one-year-ahead forecasts of past years, so every error is out of sample.
 
-    Returns scores and coverage for days 1-7, then for weeks 2-4."""
+    Returns the model version, hourly observed_m and predicted_m, the tides for `replay`, and past weather."""
     from tide import backtest, forward
 
     version, fitted, metadata, _ = registry.load_current(slug)
@@ -364,16 +365,19 @@ def build(slug: str, n_jobs: int = 1) -> list[pd.DataFrame]:
     recipe = metadata["recipe"]
     weights = [np.float64(recipe[k]) for k in ("level", "time", "height")]
     candidate = forward.ForwardCandidate(forward.Recipe(fitted.model.config, *weights, recipe["device"], recipe["implementation"]))
-    # One-year-ahead forecasts only, so every residual is out of sample.
     era5 = load_era5()
-    years = sorted(set(ist_years(era5.index)))
-    chosen = [f for f in backtest.folds(slug, set(int(y) for y in years))]
-    events, hours = backtest.run(slug, candidate, chosen, n_jobs=n_jobs)
+    events, hours = backtest.run(slug, candidate, backtest.folds(slug, {int(y) for y in ist_years(era5.index)}), n_jobs=n_jobs)
     hours = hours[hours["horizon"] == 1]
-    residual = pd.Series((hours["observed_m"] - hours["predicted_m"]).to_numpy(),
-                         pd.DatetimeIndex(hours["time_utc"]).floor("1h"))
-    residual = residual[~residual.index.duplicated()]
-    tides = past_tides(events)
+    hours = hours.set_index(pd.DatetimeIndex(hours["time_utc"]).floor("1h"))[["observed_m", "predicted_m"]]
+    return version, hours[~hours.index.duplicated()], past_tides(events), era5
+
+
+def build(slug: str, n_jobs: int = 1) -> list[pd.DataFrame]:
+    """Replay the archive, calibrate ranges, fit on every year and save.
+
+    Returns scores and coverage for days 1-7, then for weeks 2-4."""
+    version, hours, tides, era5 = hindcast(slug, n_jobs)
+    residual = hours["observed_m"] - hours["predicted_m"]
     runs, daily = load_archive(), load_equator()
     table = replay(residual, tides, era5, runs, daily)
     x, known = design(era5.index, era5.to_numpy(), daily), residual.reindex(era5.index).to_numpy()

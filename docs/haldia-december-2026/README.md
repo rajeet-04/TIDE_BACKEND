@@ -22,6 +22,8 @@ how each change was made and tested, and what the results do and don't show.
 | High tide: average time error | 8.6 min | 8.3 min | **8.2 min** |
 | Low tide: average time error | 10.4 min | 9.2 min | **8.8 min** |
 
+![Observed and predicted water level at Haldia for six forecasts](figures/levels.png)
+
 ## Contents
 
 1. [What changed](01-what-changed.md): each change since September, and what it added
@@ -30,6 +32,8 @@ how each change was made and tested, and what the results do and don't show.
 4. [What 2023 taught us](04-the-2023-finding.md): why one year went wrong, and how that led to the largest gain
 5. [Limits and next steps](05-limits-and-next-steps.md): what is not proven, and what to do next
 6. [Running and reproducing](06-running-and-reproducing.md): commands, files and data sources
+7. [Validation graphs](07-validation-graphs.md): observed against predicted tides, errors and phase shift
+8. [References and use of AI](08-references-and-ai-use.md): the published work behind the method, and how AI was used
 
 ## Terms used
 
@@ -39,5 +43,6 @@ how each change was made and tested, and what the results do and don't show.
 | Hit rate | The share of tides that were hits |
 | Average error | The mean size of the error, ignoring its direction |
 | 90% range | A range around each forecast meant to contain the real value 90% of the time |
+| Week 1, 2, 3, 4 | Days 1–7, 8–14, 15–21 and 22–28 after the forecast is made, not calendar weeks |
 | Points | Percentage points: a rise from 88% to 90% is 2 points |
 | Likely range | The 95% interval of a gain, found by resampling whole months |
