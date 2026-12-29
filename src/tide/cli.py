@@ -58,7 +58,12 @@ def build_parser() -> argparse.ArgumentParser:
     pred.add_argument("--step", type=int, default=60, help="minutes between levels (default 60)")
     pred.add_argument("--out-dir", type=Path)
     pred.add_argument("--version", help="preview a saved model without making it current")
+    pred.add_argument("--weather", action="store_true",
+                      help="correct heights with the latest NOAA GEFS forecast, up to 7 days ahead")
     pred.set_defaults(handler=_predict)
+
+    build = _port(commands.add_parser("weather-build", help="score, calibrate and save the optional weather correction"))
+    build.set_defaults(handler=_weather_build)
     return parser
 
 def main(argv: list[str] | None = None) -> None:
@@ -171,7 +176,23 @@ def _predict(args: argparse.Namespace) -> None:
 
     result = predict(args.port, args.start, end=args.end, hours=args.hours, step_minutes=args.step,
                      version=args.version)
+    if args.weather:
+        import sys
+
+        from tide import weather
+
+        result, problem = weather.apply(result)
+        if problem:
+            print(f"warning: no weather correction, using the standard forecast ({problem})", file=sys.stderr)
     out = args.out_dir or OUTPUT_DIR / "forecast" / f"{args.port}_{to_utc(args.start):%Y%m%dT%H%MZ}"
     write_outputs(result, out)
     print(result.events[["state", "time_ist", "height_m", "flags"]].to_string(index=False))
     print(f"model {result.version}; heights above {result.datum}; files in {out}")
+
+def _weather_build(args: argparse.Namespace) -> None:
+    from tide import weather
+
+    result, covered = weather.build(args.port)
+    print(result.round(2).to_string())
+    print(covered.round(1).to_string(index=False))
+    print(f"saved models/{args.port}/{weather.path(args.port).name}")

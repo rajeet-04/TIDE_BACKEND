@@ -105,17 +105,19 @@ def write_outputs(forecast: Forecast, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     tag = {"datum": forecast.datum, "model_version": forecast.version}
     lv, ev = forecast.levels, forecast.events
+    # Only a forecast made with --weather has this column; other files keep their layout.
+    extra = [{k: t[k] for k in ("weather_correction_m",) if k in t} for t in (lv, ev)]
     pd.DataFrame({"datetime_ist": _naive(lv["time_ist"]), "datetime_utc": _naive(lv["time_utc"]),
                   "predicted_height_m": lv["height_m"], "astronomical_m": lv["astronomical_m"],
                   "seasonal_m": lv["seasonal_m"], **tag, "flags": lv["flags"], "correction_m": lv["correction_m"],
-                  "lower_90_m": lv["lower_90"], "upper_90_m": lv["upper_90"]}
+                  "lower_90_m": lv["lower_90"], "upper_90_m": lv["upper_90"], **extra[0]}
                  ).to_csv(out_dir / "hourly_water_levels.csv", index=False)
     pd.DataFrame({"state": ev["state"], "datetime_ist": _naive(ev["time_ist"]), "datetime_utc": _naive(ev["time_utc"]),
                   "height_m": ev["height_m"], "raw_datetime_ist": _ist(ev["raw_time_utc"]), "raw_height_m": ev["raw_height_m"],
                   "time_correction_minutes": ev["time_correction_minutes"], "height_correction_m": ev["height_correction_m"],
                   **tag, "flags": ev["flags"], "time_lower_ist": _ist(ev["time_lower_utc"]),
                   "time_upper_ist": _ist(ev["time_upper_utc"]), "height_lower_m": ev["height_lower_m"],
-                  "height_upper_m": ev["height_upper_m"]}
+                  "height_upper_m": ev["height_upper_m"], **extra[1]}
                  ).to_csv(out_dir / "predicted_tide_events.csv", index=False)
     forecast.frequency.to_csv(out_dir / "tide_frequency.csv", index=False)
     plot(forecast, out_dir / "water_level_forecast.png")
