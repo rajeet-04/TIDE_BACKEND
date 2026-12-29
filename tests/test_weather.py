@@ -182,3 +182,26 @@ def test_tide_range_skips_missing_tides():
     times = pd.to_datetime(["2026-01-01 00:00", "2026-01-01 06:00", "2026-01-02 06:00", "2026-01-02 12:00"], utc=True)
     np.testing.assert_allclose(weather.tide_ranges(times, [5.0, 1.0, 4.0, 2.0]), [4, 4, 2, 2])
     assert np.isnan(weather.tide_ranges(times[:1], [5.0])).all()
+
+
+def test_the_window_applies_to_the_shifted_times(saved):
+    plain = forecast.predict("haldia", ISSUE, hours=96)
+    tide = plain.events["time_utc"].iloc[5]
+    minute = pd.Timedelta(minutes=1)
+    # The tide moves 2 or 3 minutes earlier: out of a window that starts 1 minute before it ...
+    starts, _ = weather.predict("haldia", tide - minute, hours=24, fetch=live(10.0))
+    assert (starts.events["time_utc"] >= tide - minute).all()
+    assert starts.events["time_utc"].iloc[0] > tide + pd.Timedelta(hours=3)
+    # ... and into a window that ends 1 minute before it.
+    ends, _ = weather.predict("haldia", tide - pd.Timedelta(hours=24), end=tide - minute, fetch=live(10.0))
+    assert tide - pd.Timedelta(minutes=4) < ends.events["time_utc"].iloc[-1] < tide - minute
+    assert ends.frequency["count"].sum() == len(ends.events)
+
+
+def test_without_weather_the_window_matches_the_standard_forecast(saved):
+    plain = forecast.predict("haldia", ISSUE, hours=48)
+    result, problem = weather.predict("haldia", ISSUE, hours=48, fetch=offline)
+    assert problem
+    columns = [c for c in plain.events.columns if c != "flags"]
+    pd.testing.assert_frame_equal(result.events[columns], plain.events[columns])
+    pd.testing.assert_frame_equal(result.frequency, plain.frequency)
