@@ -14,7 +14,7 @@ dependencies = [
     "pypdf>=6.13.3",
     "scikit-learn>=1.8.0",
     "scipy>=1.18.1",
-    "torch>=2.11.0,<2.12.0",
+    "torch>=2.13.0",
     "utide>=0.3.1",
     "xgboost>=3.4.1",
 ]
@@ -28,6 +28,10 @@ tide = "tide.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=9.1.1"]
+# One PyTorch build at a time. `cpu` is installed by default; for training on an NVIDIA GPU use
+# `uv sync --no-group cpu --group cuda`.
+cpu = ["torch>=2.13.0"]
+cuda = ["torch>=2.13.0"]
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]
@@ -40,11 +44,22 @@ module-name = "tide"
 testpaths = ["tests"]
 markers = ["slow: fits models on the full gauge record"]
 
-# CUDA 12.8 wheels support current NVIDIA GPUs; PyTorch still runs on CPU when CUDA is absent.
+[tool.uv]
+default-groups = ["dev", "cpu"]
+conflicts = [[{ group = "cpu" }, { group = "cuda" }]]
+
 [[tool.uv.index]]
-name = "pytorch-cu128"
-url = "https://download.pytorch.org/whl/cu128"
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
 explicit = true
 
 [tool.uv.sources]
-torch = { index = "pytorch-cu128" }
+torch = [
+    { index = "pytorch-cpu", group = "cpu" },
+    { index = "pytorch-cu130", group = "cuda" },
+]

@@ -34,6 +34,9 @@ Run `weather-build` again whenever the current model changes. A correction built
 The experiments on rejected inputs, and the checks behind the 2023 finding, were run with temporary scripts that are not in
 the repository. Their results are recorded in this report and in `bmad-output/decision-log.md`.
 
+These commands use the CPU build of PyTorch, which is the default. The main [README](../../README.md) explains how to install
+the optional build for training on an NVIDIA card.
+
 ## Files
 
 | File | Contents |
