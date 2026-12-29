@@ -19,11 +19,19 @@ dependencies = [
     "xgboost>=3.4.1",
 ]
 
+[project.optional-dependencies]
+# Reads live NOAA GEFS forecasts for `tide predict --weather`.
+weather = ["aiohttp>=3.10", "fsspec>=2025.3", "xarray>=2025.1", "zarr>=3.0.8"]
+
 [project.scripts]
 tide = "tide.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=9.1.1"]
+# One PyTorch build at a time. `cpu` is installed by default; for training on an NVIDIA GPU use
+# `uv sync --no-group cpu --group cuda`.
+cpu = ["torch>=2.13.0"]
+cuda = ["torch>=2.13.0"]
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]
@@ -36,11 +44,22 @@ module-name = "tide"
 testpaths = ["tests"]
 markers = ["slow: fits models on the full gauge record"]
 
-# CPU-only torch: training runs on the CPU and the production VM has no GPU.
+[tool.uv]
+default-groups = ["dev", "cpu"]
+conflicts = [[{ group = "cpu" }, { group = "cuda" }]]
+
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
+torch = [
+    { index = "pytorch-cpu", group = "cpu" },
+    { index = "pytorch-cu130", group = "cuda" },
+]

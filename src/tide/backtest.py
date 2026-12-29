@@ -76,7 +76,9 @@ def run(port_slug: str, candidate: Candidate, fold_list: list[Fold], *, n_jobs: 
     folder = re.sub(r"[^A-Za-z0-9+._=-]", "_", candidate.name)   # names hold / : ( ) , which paths cannot
     cache = CACHE_DIR / port_slug / _cache_key(gauge) / f"{folder}-{variant}"
     jobs = [delayed(_run_origin)(port_slug, candidate, fs, gauge, cache) for _, fs in sorted(by_origin.items())]
-    threads = max(1, (os.cpu_count() or 1) // max(1, n_jobs))
+    # Respect a host thread cap even when loky creates its own BLAS environment.
+    threads = max(1, min(int(os.environ.get("OPENBLAS_NUM_THREADS", os.cpu_count() or 1)),
+                         (os.cpu_count() or 1) // max(1, n_jobs)))
     with parallel_config(backend="loky", inner_max_num_threads=threads):
         parts = Parallel(n_jobs=n_jobs)(jobs)
     return (pd.concat([p[0] for p in parts], ignore_index=True),

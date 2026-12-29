@@ -1,0 +1,16 @@
+origin,test_year,candidate,rows
+2009,2009,forward-A-wall-auto+shallow-side-trend-mlp-level0-time0-height1,1409
+2009,2010,forward-A-wall-auto+shallow-side-trend-mlp-level0-time0-height1,1409
+2009,2011,forward-A-wall-auto+shallow-side-trend-mlp-level0-time0-height1,1411
+2010,2010,forward-A-wall-auto+shallow-side-trend-mlp-level0-time0-height0.5,1409
+2010,2011,forward-A-wall-auto+shallow-side-trend-mlp-level0-time0-height0.5,1411
+2010,2012,forward-A-wall-auto+shallow-side-trend-mlp-level0-time0-height0.5,1414
+2011,2011,forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5,1411
+2011,2012,forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5,1414
+2011,2013,forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5,1409
+2012,2012,forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5,1414
+2012,2013,forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5,1409
+2012,2014,forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5,1410
+2013,2013,forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5,1409
+2013,2014,forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5,1410
+2013,2015,forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5,1406

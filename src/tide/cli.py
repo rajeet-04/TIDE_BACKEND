@@ -44,6 +44,10 @@ def build_parser() -> argparse.ArgumentParser:
                                                        "version and promote it if it passes"))
     training.add_argument("--jobs", type=int, default=4)
     training.add_argument("--skip-qc", action="store_true", help="keep the committed QC flags and audit")
+    training.add_argument("--walk-forward", action="store_true",
+                          help="freeze QC and train corrections on prior annual forecasts only")
+    training.add_argument("--recalibrate", metavar="VERSION",
+                          help="validate and save new intervals for a frozen walk-forward version without promotion")
     training.set_defaults(handler=_train)
 
     pred = _port(commands.add_parser("predict", help="forecast levels and high and low waters"))
@@ -53,7 +57,13 @@ def build_parser() -> argparse.ArgumentParser:
     span.add_argument("--hours", type=float)
     pred.add_argument("--step", type=int, default=60, help="minutes between levels (default 60)")
     pred.add_argument("--out-dir", type=Path)
+    pred.add_argument("--version", help="preview a saved model without making it current")
+    pred.add_argument("--weather", action="store_true",
+                      help="correct heights with the latest NOAA GEFS forecast, up to 7 days ahead")
     pred.set_defaults(handler=_predict)
+
+    build = _port(commands.add_parser("weather-build", help="score, calibrate and save the optional weather correction"))
+    build.set_defaults(handler=_weather_build)
     return parser
 
 def main(argv: list[str] | None = None) -> None:
@@ -140,17 +150,49 @@ def _fit(args: argparse.Namespace) -> None:
 
 def _train(args: argparse.Namespace) -> None:
     import json
+    import sys
 
+    from tide import reference_validation, registry
     from tide.training import train
 
-    print(json.dumps(train(args.port, n_jobs=args.jobs, quality_control=not args.skip_qc), indent=2))
+    if args.walk_forward or args.recalibrate:
+        from tide.forward_training import train_forward
+
+        if args.skip_qc:
+            raise SystemExit("--walk-forward requires chronological QC")
+        result = train_forward(args.port, args.jobs, args.recalibrate)
+    else:
+        result = train(args.port, n_jobs=args.jobs, quality_control=not args.skip_qc)
+    if reference_validation.REFERENCE_PATH.exists():
+        print("Comparing saved forecast with independent 2026 tide tables", file=sys.stderr, flush=True)
+        version, fitted, _, _ = registry.load_version(args.port, result["version"])
+        reference = reference_validation.validate(args.port, fitted, version)
+        result["reference_validation"] = reference["pooled"]
+    print(json.dumps(result, indent=2))
 
 def _predict(args: argparse.Namespace) -> None:
     from tide.forecast import predict, write_outputs
     from tide.ports import OUTPUT_DIR, to_utc
 
-    result = predict(args.port, args.start, end=args.end, hours=args.hours, step_minutes=args.step)
+    result = predict(args.port, args.start, end=args.end, hours=args.hours, step_minutes=args.step,
+                     version=args.version)
+    if args.weather:
+        import sys
+
+        from tide import weather
+
+        result, problem = weather.apply(result)
+        if problem:
+            print(f"warning: no weather correction, using the standard forecast ({problem})", file=sys.stderr)
     out = args.out_dir or OUTPUT_DIR / "forecast" / f"{args.port}_{to_utc(args.start):%Y%m%dT%H%MZ}"
     write_outputs(result, out)
     print(result.events[["state", "time_ist", "height_m", "flags"]].to_string(index=False))
     print(f"model {result.version}; heights above {result.datum}; files in {out}")
+
+def _weather_build(args: argparse.Namespace) -> None:
+    from tide import weather
+
+    result, covered = weather.build(args.port)
+    print(result.round(2).to_string())
+    print(covered.round(1).to_string(index=False))
+    print(f"saved models/{args.port}/{weather.path(args.port).name}")

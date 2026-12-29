@@ -1,0 +1,60 @@
+{
+  "port": "haldia",
+  "source": "Survey of India 2026 monthly prediction PDFs",
+  "version": "20261228T143822Z-forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5",
+  "training_data_used": false,
+  "months": [
+    {
+      "month": "2026-04",
+      "reference_events": 116,
+      "forecast_events": 116,
+      "matched_events": 116,
+      "unmatched_reference_events": 0,
+      "extra_forecast_events": 0,
+      "joint_hit_pct": 88.79,
+      "time_mae_minutes": 16.72,
+      "height_mae_m": 0.1555,
+      "time_bias_minutes": -15.63,
+      "height_bias_m": 0.153
+    },
+    {
+      "month": "2026-05",
+      "reference_events": 120,
+      "forecast_events": 120,
+      "matched_events": 120,
+      "unmatched_reference_events": 0,
+      "extra_forecast_events": 0,
+      "joint_hit_pct": 89.17,
+      "time_mae_minutes": 16.52,
+      "height_mae_m": 0.1395,
+      "time_bias_minutes": -16.49,
+      "height_bias_m": 0.1375
+    },
+    {
+      "month": "2026-06",
+      "reference_events": 116,
+      "forecast_events": 116,
+      "matched_events": 116,
+      "unmatched_reference_events": 0,
+      "extra_forecast_events": 0,
+      "joint_hit_pct": 93.1,
+      "time_mae_minutes": 17.99,
+      "height_mae_m": 0.1346,
+      "time_bias_minutes": -17.99,
+      "height_bias_m": 0.1343
+    }
+  ],
+  "pooled": {
+    "month": "all",
+    "reference_events": 352,
+    "forecast_events": 352,
+    "matched_events": 352,
+    "unmatched_reference_events": 0,
+    "extra_forecast_events": 0,
+    "joint_hit_pct": 90.34,
+    "time_mae_minutes": 17.07,
+    "height_mae_m": 0.1432,
+    "time_bias_minutes": -16.7,
+    "height_bias_m": 0.1415
+  }
+}

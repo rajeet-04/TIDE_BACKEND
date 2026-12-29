@@ -1,0 +1,131 @@
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from test_forecast import current_model  # noqa: F401  (fixture)
+from tide import forecast, weather
+
+ISSUE = pd.Timestamp("2026-10-01", tz="UTC")
+N = len(weather.INPUTS)
+
+
+def winds(value=0.0, end=ISSUE):
+    days = pd.date_range(end - pd.Timedelta(days=100), end - pd.Timedelta(days=1), freq="1D")
+    return pd.DataFrame(value, index=days, columns=weather.REMOTE)
+
+
+def live(value):
+    return lambda now: (runs(value), winds())
+
+
+def runs(value=1.0, issue=ISSUE):
+    return {issue - pd.Timedelta(days=3 * k): np.full((190, N), value) for k in range(5)}
+
+
+@pytest.fixture
+def saved(current_model):  # noqa: F811
+    """A correction whose value is 0.01 m x the 6-hour mean of the first input."""
+    width = N * len(weather.WINDOWS) + len(weather.REMOTE) * len(weather.REMOTE_WINDOWS)
+    coef = np.zeros(width)
+    coef[0] = 0.01
+    data = {"base_version": current_model, "climatology": np.zeros((7, width)).tolist(), "scale": np.ones(width).tolist(),
+            "coef": coef.tolist(), "gefs_offset": [0.0] * N,
+            "radius_m": {o: [0.1 * (d + 1) for d in range(7)] for o in weather.OUTPUTS}}
+    weather.path("haldia").write_text(json.dumps(data))
+    return data
+
+
+def test_the_fit_recovers_a_known_response():
+    times = pd.date_range("2018-01-01", periods=24 * 900, freq="1h", tz="UTC")
+    rng = np.random.default_rng(0)
+    inputs = pd.DataFrame(rng.normal(size=(len(times), N))).rolling(48, min_periods=1).mean().to_numpy() * 7
+    x = weather.features(inputs)
+    truth = 0.05 * x[:, N]                                             # the 24-hour mean of the first input
+    model = weather.WeatherModel.fit(times[:15000], x[:15000], truth[:15000])
+    guess = model.predict(times, x)[15000:]
+    assert np.corrcoef(guess, truth[15000:])[0, 1] > 0.95
+
+
+def test_features_never_use_later_weather():
+    rng = np.random.default_rng(1)
+    a = rng.normal(size=(400, N))
+    b = a.copy()
+    b[300:] += 50
+    np.testing.assert_allclose(weather.features(a)[:300], weather.features(b)[:300])
+
+
+def test_equatorial_winds_are_a_week_old_and_never_forecast():
+    times = pd.date_range(ISSUE, periods=weather.MAX_HOURS, freq="1h")
+    known = winds()
+    assert np.isfinite(weather.remote_features(known, times)).all()          # known before the issue time
+
+    def moved(day):
+        changed = known.copy()
+        changed.loc[ISSUE - pd.Timedelta(days=day)] = 50.0
+        return (weather.remote_features(changed, times) != weather.remote_features(known, times)).any(axis=1)
+
+    assert not moved(1).any()                                                # may still be publishing
+    assert not moved(2)[:144].any() and moved(2)[144:].all()                 # first used on the seventh day
+
+
+def test_history_uses_only_runs_issued_by_then():
+    available = {**runs(1.0), ISSUE + pd.Timedelta(days=3): np.full((190, N), 99.0)}
+    times, values = weather.stitch(available, ISSUE)
+    assert times[weather.HISTORY] == ISSUE and np.isfinite(values).all()
+    assert (values == 1.0).all()
+
+
+def test_heights_and_ranges_move_and_times_do_not(saved):
+    plain = forecast.predict("haldia", ISSUE, hours=48)
+    result, problem = weather.apply(plain, fetch=live(10.0))
+    assert problem is None
+    np.testing.assert_allclose(result.levels["height_m"], plain.levels["height_m"] + 0.1)
+    np.testing.assert_allclose(result.events["height_m"], plain.events["height_m"] + 0.1)
+    assert (result.events["time_utc"] == plain.events["time_utc"]).all()
+    half = (result.levels["upper_90"] - result.levels["lower_90"]) / 2
+    np.testing.assert_allclose(half, [0.1] * 24 + [0.2] * 24)
+    assert (result.levels["flags"] == "").all()
+    assert "weather_correction_m" not in plain.levels                 # the input is left alone
+
+
+def test_only_seven_days_are_corrected(saved):
+    plain = forecast.predict("haldia", ISSUE - pd.Timedelta(hours=5), hours=24 * 9)
+    result, _ = weather.apply(plain, fetch=live(10.0))
+    lead = (result.levels["time_utc"] - ISSUE) / pd.Timedelta(hours=1)
+    inside = ((lead >= 0) & (lead < 168)).to_numpy()
+    assert (result.levels["flags"].str.contains(weather.NO_WEATHER).to_numpy() == ~inside).all()
+    for column in ("height_m", "lower_90", "upper_90"):
+        np.testing.assert_allclose(result.levels.loc[~inside, column], plain.levels.loc[~inside, column])
+
+
+def offline(now):
+    raise OSError("network down")
+
+
+@pytest.mark.parametrize("fetch", [
+    offline,
+    lambda now: ({ISSUE: np.ones((190, N))}, winds()),                       # no weather history
+    lambda now: (runs(), winds(end=ISSUE - pd.Timedelta(days=2))),           # stale equatorial winds
+])
+def test_missing_weather_falls_back_to_the_standard_forecast(saved, fetch):
+    plain = forecast.predict("haldia", ISSUE, hours=24)
+    result, problem = weather.apply(plain, fetch=fetch)
+    assert problem
+    pd.testing.assert_series_equal(result.levels["height_m"], plain.levels["height_m"])
+    assert (result.levels["flags"] == weather.NO_WEATHER).all() and (result.events["flags"] == weather.NO_WEATHER).all()
+
+
+def test_a_correction_built_for_another_model_is_refused(saved):
+    weather.path("haldia").write_text(json.dumps({**saved, "base_version": "other"}))
+    _, problem = weather.apply(forecast.predict("haldia", ISSUE, hours=24), fetch=live(1.0))
+    assert "other" in problem
+
+
+def test_files_gain_a_column_only_with_weather(saved, tmp_path):
+    plain = forecast.predict("haldia", ISSUE, hours=24)
+    forecast.write_outputs(plain, tmp_path / "a")
+    forecast.write_outputs(weather.apply(plain, fetch=live(1.0))[0], tmp_path / "b")
+    before, after = (list(pd.read_csv(tmp_path / d / "hourly_water_levels.csv").columns) for d in "ab")
+    assert after == before + ["weather_correction_m"]

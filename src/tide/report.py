@@ -64,9 +64,15 @@ def final_report(port_slug: str, config: StackConfig, n_jobs: int = 4) -> dict:
     results = {c.name: run(port_slug, c, final, n_jobs=n_jobs) for c in rivals}
     calibration = run(port_slug, chosen, selection, n_jobs=n_jobs)
     ranges = calibrate(*calibration)
+    return write_report(port_slug, chosen, results, calibration, ranges, OUTPUT_DIR / "backtest" / port_slug)
+
+
+def write_report(port_slug, chosen, results, calibration, ranges, out, protocol=None, *, production=None):
+    """Use the same scoring and promotion rules for both training protocols."""
     covered = coverage(*results[chosen.name], ranges)
     covered_seasons = coverage(*results[chosen.name], ranges, by="season")
-    production = calibrate(*(pd.concat([a, b], ignore_index=True) for a, b in zip(calibration, results[chosen.name])))
+    if production is None:
+        production = calibrate(*(pd.concat([a, b], ignore_index=True) for a, b in zip(calibration, results[chosen.name])))
     official = score_fixed(port_slug, load_tables(port_slug))
 
     def table(by) -> pd.DataFrame:
@@ -82,7 +88,11 @@ def final_report(port_slug: str, config: StackConfig, n_jobs: int = 4) -> dict:
               "coverage": covered.to_dict("records"), "coverage_by_season": covered_seasons.to_dict("records"),
               "ranges_selection": ranges.to_dict("records"),
               "ranges_production": production.to_dict("records")}
-    out = OUTPUT_DIR / "backtest" / port_slug
+    if protocol:
+        result["protocol"] = protocol
+        result["range_method"] = ("90% absolute-error ranks with a year-block jackknife for heights and levels "
+                                  "and a stratified year bootstrap with pooled radii for timing")
+        result["ranges_by_origin"] = result.pop("ranges_selection")
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.json").write_text(json.dumps(result, indent=2, default=_plain) + "\n")
     (out / "report.md").write_text(_markdown(result, pooled, by_horizon, by_season, versus_tables, covered, covered_seasons),
@@ -109,9 +119,10 @@ def _plain(value):
 
 def _markdown(result: dict, pooled, by_horizon, by_season, versus_tables, covered, covered_seasons) -> str:
     check = result["promotion"]
-    lines = [f"# Backtest report: {result['port']}", "",
-             f"Selected model: `{result['candidate']}`. Selection set: test years up to {SELECTION_LAST_YEAR}; "
-             "final set: later years. Truth: QC-passed gauge readings. A hit is within ±30 min and ±0.30 m.", ""]
+    protocol = result.get("protocol", f"Selection uses years through {SELECTION_LAST_YEAR}. Later years are for evaluation.")
+    lines = [f"# Backtest report for {result['port']}", "",
+             f"Selected model `{result['candidate']}`", "", protocol, "",
+             "A hit is within ±30 min and ±0.30 m of an event derived from QC-passed gauge readings.", ""]
     if result["port"] in CAVEATS:
         lines += [f"**Caveat:** {CAVEATS[result['port']]}", ""]
     sections = (("Final set, all horizons", pooled, []), ("Final set by horizon", by_horizon, ["horizon"]),
@@ -125,8 +136,8 @@ def _markdown(result: dict, pooled, by_horizon, by_season, versus_tables, covere
                                                                             values="covered_pct")
     grid = covered.pivot(index="output", columns="horizon", values="covered_pct").join(seasons_grid)
     lines += ["## Error-range coverage on the final set (%)", "",
-              "90% ranges calibrated on the selection folds; the band is 88-92. Columns: all, each horizon, "
-              "each season.", "",
+              "The target for 90% ranges is 88–92% coverage overall. Columns show all forecasts, "
+              "each horizon and each season.", "",
               "```text", grid.round(1).to_string(), "```", ""]
     lines += ["## Promotion checks against the current pipeline", ""]
     lines += [f"- {name}: {'PASS' if passed else 'FAIL'}" for name, passed in check["checks"].items()]

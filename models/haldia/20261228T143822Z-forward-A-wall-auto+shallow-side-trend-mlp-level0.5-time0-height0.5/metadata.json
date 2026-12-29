@@ -1,0 +1,99 @@
+{
+  "port": "haldia",
+  "candidate": "forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5",
+  "recalibrated_from": "20261228T143110Z-forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5",
+  "protocol": "Settings were selected using one-year forecasts through 2013. Selection scores use matched harmonic events. Final scoring includes missed and extra events. Each annual forecast uses only earlier gauge years, including for QC of the training record and calibration of error ranges. Level and height calibration uses forecasts issued from 2014. For timing, earlier model choices were replayed using only the observations available at each origin. The timing radius is the larger absolute-error quantile for target years through 2013 and later years. All intervals use a 90% absolute-error rank plus one standard error. Heights and levels use a year-block jackknife. Timing uses a stratified bootstrap of complete target years with 2000 draws. Within each season and tide state the three timing radii including their allowances are averaged. Each horizon is scored separately. If an early year lacks a full lead, the closest shorter lead is used. Coverage is empirical. Interval methods were revised after reviewing historical coverage. Final target years span 2020\u20132024. Later fits can use earlier completed years. The same tide may be forecast at multiple horizons. These years have been evaluated in earlier experiments. A fresh prospective check requires new gauge measurements.",
+  "recipe": {
+    "core": {
+      "window_years": null,
+      "constituents": "auto+shallow",
+      "side_terms": true,
+      "trend": true,
+      "seasonal": 3,
+      "robust": true,
+      "ridge": 0.0001
+    },
+    "level": 0.5,
+    "time": 0.0,
+    "height": 0.5,
+    "device": "cuda",
+    "implementation": "bf30b8af736c279b8f8fd9550c8edf4f94d28368b314dd6f339d97dc0cc96d96"
+  },
+  "hardware": "NVIDIA GeForce RTX 5050 Laptop GPU",
+  "qc_warmup_years": 4,
+  "gauge_only": true,
+  "selection_through": 2013,
+  "pooled": {
+    "observed": 21156,
+    "matched": 21156,
+    "missed": 0,
+    "extra": 0,
+    "joint_pct": 90.7165815844205,
+    "time_mae_min": 8.89609751696957,
+    "time_p95_min": 23.466765866108332,
+    "time_bias_min": -0.6348251110920219,
+    "height_mae_m": 0.13500783529006324,
+    "height_p95_m": 0.33248245696656287,
+    "height_bias_m": -0.006749730337502345,
+    "hourly_rmse_m": 0.19485633384104947,
+    "candidate": "forward-A-wall-auto+shallow-side-trend-mlp-level0.5-time0-height0.5"
+  },
+  "training_start_utc": "1999-12-31 18:30:00+00:00",
+  "training_end_utc": "2024-12-31 17:30:00+00:00",
+  "training_readings": 218340,
+  "gauge_csv_sha256": "d18f7705df7d283fe13caf043eafed1866452574ebdfc18ec177a1f6fbefc7a2",
+  "qc_flags_sha256": "cd078398c6555c41df4ce14137cf9cbb35f9f32c6e84a24b45d596d5c7ed482b",
+  "code_commit": "a019324d16fb7968515aade00db19da3f22848c2-dirty",
+  "publishable_horizons": [
+    1,
+    2,
+    3
+  ],
+  "backtest_promotion": {
+    "passed": true,
+    "checks": {
+      "joint_better": true,
+      "time_mae_not_worse": true,
+      "height_mae_not_worse": true,
+      "no_season_worse_than_1pp": true,
+      "coverage_88_92": true,
+      "beats_tables": true
+    },
+    "joint": {
+      "diff": 3.4316505955757233,
+      "lo": 2.3162562505896784,
+      "hi": 4.56391999592481
+    },
+    "time_mae": {
+      "diff": -0.5431330026792925,
+      "lo": -0.8103940502631612,
+      "hi": -0.27953320177027047
+    },
+    "height_mae": {
+      "diff": -0.0129916550936065,
+      "lo": -0.016619530908409133,
+      "hi": -0.00922074685625415
+    },
+    "season_diff_pp": {
+      "dry": 1.0697230181470871,
+      "pre_monsoon": 2.6010743567995434,
+      "monsoon": 2.50212044105173,
+      "post_monsoon": 7.551789077212817
+    },
+    "joint_by_horizon": {
+      "1": 90.45660805445264,
+      "2": 90.27226318774815,
+      "3": 91.42087351106069
+    },
+    "publishable_horizons": [
+      1,
+      2,
+      3
+    ],
+    "versus_tables_pp": {
+      "2024": 12.603016443591585
+    }
+  },
+  "ranges": "90% absolute-error ranks with a year-block jackknife for heights and levels and a stratified year bootstrap with pooled radii for timing",
+  "event_definition": "high water: maximum of the 1-minute curve; low water: centre of the interval within 1 cm of the minimum; with an event correction, the corrected time and height of that event"
+}
