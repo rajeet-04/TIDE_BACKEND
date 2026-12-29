@@ -171,21 +171,22 @@ def _train(args: argparse.Namespace) -> None:
     print(json.dumps(result, indent=2))
 
 def _predict(args: argparse.Namespace) -> None:
-    from tide.forecast import predict, write_outputs
+    from tide import forecast
     from tide.ports import OUTPUT_DIR, to_utc
 
-    result = predict(args.port, args.start, end=args.end, hours=args.hours, step_minutes=args.step,
-                     version=args.version)
+    window = dict(end=args.end, hours=args.hours, step_minutes=args.step, version=args.version)
     if args.weather:
         import sys
 
         from tide import weather
 
-        result, problem = weather.apply(result)
+        result, problem = weather.predict(args.port, args.start, **window)
         if problem:
             print(f"warning: no weather correction, using the standard forecast ({problem})", file=sys.stderr)
+    else:
+        result = forecast.predict(args.port, args.start, **window)
     out = args.out_dir or OUTPUT_DIR / "forecast" / f"{args.port}_{to_utc(args.start):%Y%m%dT%H%MZ}"
-    write_outputs(result, out)
+    forecast.write_outputs(result, out)
     print(result.events[["state", "time_ist", "height_m", "flags"]].to_string(index=False))
     print(f"model {result.version}; heights above {result.datum}; files in {out}")
 

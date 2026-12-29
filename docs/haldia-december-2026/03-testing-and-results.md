@@ -91,5 +91,5 @@ for the official Survey of India tables.
 
 ## Software checks
 
-The full test suite passes (147 tests). It includes checks that the correction never uses later weather or readings, stops
+The full test suite passes (149 tests). It includes checks that the correction never uses later weather or readings, stops
 after 7 days, and falls back to the standard forecast when data is missing or out of date.

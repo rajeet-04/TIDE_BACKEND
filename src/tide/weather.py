@@ -40,6 +40,7 @@ TIME_OUTPUTS = {"high_height": "high_time", "low_height": "low_time"}
 TIMING_RIDGE = 0.03              # chosen on 2013-2019
 TIMING_FIRST_YEAR = 2010         # the first year with two earlier years to learn the height correction from
 MAX_TIME_SHIFT = 30.0            # minutes
+PAD = pd.Timedelta(hours=12)     # covers the largest shift, and the tide before the first one
 NO_WEATHER = "no_weather_correction"
 GEFS_URL = "https://data.dynamical.org/noaa/gefs/forecast-35-day/latest.zarr"
 ANALYSIS_URL = "https://data.dynamical.org/noaa/gefs/analysis/latest.zarr"
@@ -444,6 +445,24 @@ def fetch_live(now: pd.Timestamp) -> tuple[dict[pd.Timestamp, np.ndarray], pd.Da
 def _flagged(flags: pd.Series, where) -> pd.Series:
     added = flags.where(flags == "", flags + "|") + NO_WEATHER
     return flags.where(~np.asarray(where, dtype=bool), added)
+
+
+def predict(port_slug: str, start, end=None, hours: float | None = None, step_minutes: int = 60, *,
+            version: str | None = None, fetch=fetch_live, now: pd.Timestamp | None = None):
+    """tide.forecast.predict with the weather correction, and a note when it could not be applied.
+
+    Tides just outside the window are corrected too, and the window is applied to the corrected times."""
+    from tide import forecast
+    from tide.ports import to_utc
+
+    plain = forecast.predict(port_slug, start, end, hours, step_minutes, version=version)
+    first = to_utc(start)
+    last = to_utc(end) if end is not None else first + pd.Timedelta(hours=hours)
+    around = forecast.predict(port_slug, first - PAD, last + PAD, version=version)
+    result, note = apply(replace(plain, events=around.events), fetch=fetch, now=now)
+    inside = (result.events["time_utc"] >= first) & (result.events["time_utc"] < last)
+    events = result.events[inside].reset_index(drop=True)
+    return replace(result, events=events, frequency=forecast.frequency(events)), note
 
 
 def apply(forecast, *, fetch=fetch_live, now: pd.Timestamp | None = None):
