@@ -59,7 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
     pred.add_argument("--out-dir", type=Path)
     pred.add_argument("--version", help="preview a saved model without making it current")
     pred.add_argument("--weather", action="store_true",
-                      help="correct heights and tide times with the latest NOAA GEFS forecast, up to 7 days ahead")
+                      help="correct heights (28 days ahead) and tide times (7 days) with the latest NOAA GEFS data")
     pred.set_defaults(handler=_predict)
 
     build = _port(commands.add_parser("weather-build", help="score, calibrate and save the optional weather correction"))
@@ -193,7 +193,9 @@ def _predict(args: argparse.Namespace) -> None:
 def _weather_build(args: argparse.Namespace) -> None:
     from tide import weather
 
-    result, covered = weather.build(args.port)
-    print(result.round(2).to_string())
-    print(covered.round(1).to_string(index=False))
+    result, covered, slow, slow_covered = weather.build(args.port)
+    for title, scored, ranges in (("days 1-7", result, covered), ("weeks 2-4, equatorial winds alone", slow, slow_covered)):
+        print(title)
+        print(scored.round(2).to_string())
+        print(ranges.round(1).to_string(index=False))
     print(f"saved models/{args.port}/{weather.path(args.port).name}")

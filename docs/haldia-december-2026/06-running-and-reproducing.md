@@ -19,6 +19,7 @@ reuse the files in `.cache/weather/`.
 
 Heights are above chart datum. The column `weather_correction_m` shows how much the weather changed each height, and
 `weather_time_shift_minutes` how far it moved each tide (negative means earlier).
+Rows for days 8 to 28 carry the flag `equatorial_winds_only`, and later rows `no_weather_correction`.
 
 ## Reproduce the results
 

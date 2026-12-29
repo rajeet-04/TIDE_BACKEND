@@ -1,10 +1,12 @@
-"""Optional short-range weather correction (spec 4.4, layer S) for forecasts up to 7 days ahead.
+"""Optional weather correction (spec 4.4, layer S) for forecasts up to 28 days ahead.
 
 Wind and pressure over the northern Bay of Bengal move Haldia's water level within days. Winds along
 the equator raise or lower the whole bay over weeks to months, so their past values are known in time.
 A ridge regression learns both links from past weather and the residuals of one-year-ahead forecasts.
+Days 1-7 use both. Days 8-28 use the equatorial winds alone, with one model for each week, and
+correct heights only.
 At forecast time it runs on NOAA GEFS data. Tides also arrive a few minutes earlier when the water
-is raised, and later when it is lowered, so tide times are shifted in proportion to the correction.
+is raised, and later when it is lowered, so days 1-7 shift tide times in proportion to the correction.
 
 - fit and scored by `build`, which writes models/<port>/weather.json
 - applied by `apply`, on request (`tide predict --weather`)
@@ -34,7 +36,12 @@ REMOTE_LAG = 7                   # days between the last wind used and the hour 
 RIDGE = 0.3                      # chosen on 2013-2019
 HISTORY = 260                    # hours of weather needed before the forecast is issued
 STEP = 72                        # history is stitched from the first 72 h of runs issued 3 days apart
-MAX_HOURS = 168
+MAX_HOURS = 168                  # local weather and equatorial winds
+SLOW_LAGS = (14, 21, 28)         # equatorial winds alone in weeks 2, 3 and 4: days between the last wind and the hour
+SLOW_RIDGE = 3.0                 # chosen on 2013-2019
+SLOW_FIRST_YEAR = 2013           # first year scored; earlier years only train
+SLOW_REPORT_YEAR = 2020          # accuracy is reported from this year on
+TOTAL_HOURS = 24 * SLOW_LAGS[-1]
 OUTPUTS = ("level", "high_height", "low_height")
 TIME_OUTPUTS = {"high_height": "high_time", "low_height": "low_time"}
 TIMING_RIDGE = 0.03              # chosen on 2013-2019
@@ -42,6 +49,7 @@ TIMING_FIRST_YEAR = 2010         # the first year with two earlier years to lear
 MAX_TIME_SHIFT = 30.0            # minutes
 PAD = pd.Timedelta(hours=12)     # covers the largest shift, and the tide before the first one
 NO_WEATHER = "no_weather_correction"
+SLOW_ONLY = "equatorial_winds_only"
 GEFS_URL = "https://data.dynamical.org/noaa/gefs/forecast-35-day/latest.zarr"
 ANALYSIS_URL = "https://data.dynamical.org/noaa/gefs/analysis/latest.zarr"
 DATA = DATA_DIR / "weather"
@@ -54,11 +62,11 @@ def features(inputs: np.ndarray) -> np.ndarray:
     return np.column_stack([table.rolling(w, min_periods=w // 2).mean().to_numpy() for w in WINDOWS])
 
 
-def remote_features(daily: pd.DataFrame, times: pd.DatetimeIndex) -> np.ndarray:
-    """Trailing means of the daily equatorial winds, ending REMOTE_LAG days before each hour's UTC day.
+def remote_features(daily: pd.DataFrame, times: pd.DatetimeIndex, lag: int = REMOTE_LAG) -> np.ndarray:
+    """Trailing means of the daily equatorial winds, ending `lag` days before each hour's UTC day.
     NaN where that day is missing, so stale winds are never carried forward."""
     days = daily[REMOTE].asfreq("1D")
-    wanted = times.floor("1D") - pd.Timedelta(days=REMOTE_LAG + 1)
+    wanted = times.floor("1D") - pd.Timedelta(days=lag + 1)
     return np.column_stack([days.rolling(w, min_periods=w // 2).mean().reindex(wanted).to_numpy() for w in REMOTE_WINDOWS])
 
 
@@ -78,8 +86,8 @@ class WeatherModel:
     coef: np.ndarray
 
     @classmethod
-    def fit(cls, times: pd.DatetimeIndex, x: np.ndarray, residual: np.ndarray) -> "WeatherModel":
-        """x comes from `design`; residual is observed minus forecast. Hours missing either are skipped."""
+    def fit(cls, times: pd.DatetimeIndex, x: np.ndarray, residual: np.ndarray, ridge: float = RIDGE) -> "WeatherModel":
+        """x comes from `design` or `remote_features`; residual is observed minus forecast. Hours missing either are skipped."""
         season = _season(times)
         known = np.isfinite(x).all(axis=1)
         if not known.any():
@@ -89,7 +97,7 @@ class WeatherModel:
         scale = anomaly[known].std(axis=0)
         used = known & np.isfinite(residual)
         a, y = anomaly[used] / scale, residual[used]
-        coef = np.linalg.solve(a.T @ a + RIDGE * len(a) * np.eye(a.shape[1]), a.T @ (y - y.mean()))
+        coef = np.linalg.solve(a.T @ a + ridge * len(a) * np.eye(a.shape[1]), a.T @ (y - y.mean()))
         return cls(climatology, scale, coef)
 
     def predict(self, times: pd.DatetimeIndex, x: np.ndarray) -> np.ndarray:
@@ -193,15 +201,9 @@ def replay(residual: pd.Series, events: pd.DataFrame, era5: pd.DataFrame, runs: 
     offset = offsets(runs, era5)
     x = design(era5.index, era5.to_numpy(), daily)
     models, rows = {}, []
-    hourly = pd.DataFrame({"time": era5.index, "output": "level", "error": -known, "time_error": np.nan})
     # What the height correction would have been at each past tide, learning only from the years before it.
     past_tides = pastcast(events, era5, x, known, models)
     timings = {}
-    tides = pd.DataFrame({"time": pd.DatetimeIndex(events["time_utc"]).floor("1h"),
-                          "output": np.where(events["state"] == "High", "high_height", "low_height"),
-                          "error": events["height_error"].to_numpy(), "time_error": events["time_error"].to_numpy(),
-                          "range": events["range"].to_numpy()})
-    truth = pd.concat([hourly, tides], ignore_index=True).dropna(subset=["error"])
     for issue in sorted(runs):
         earlier = offset[offset.index <= issue - pd.Timedelta(days=9)]
         if len(earlier) < 38:                                  # about four months to estimate the offset
@@ -221,6 +223,34 @@ def replay(residual: pd.Series, events: pd.DataFrame, era5: pd.DataFrame, runs: 
         rows.append(pd.DataFrame({"issued": issue, "time": times[ahead][scored],
                                   "day": np.arange(MAX_HOURS)[scored] // 24 + 1, "year": target[scored], "cutoff": cutoff,
                                   "correction": models[cutoff].predict(times, local)[ahead][scored]}))
+    return _outcome_table(rows, era5.index, known, events, timings)
+
+
+def replay_slow(residual: pd.Series, events: pd.DataFrame, hours: pd.DatetimeIndex, daily: pd.DataFrame) -> pd.DataFrame:
+    """Score the equatorial winds alone in weeks 2-4, with every day as an issue date. No wind forecast is involved.
+
+    `day` is 1, 2 or 3 for weeks 2, 3 and 4. Coefficients use the years before the earliest run that could have
+    forecast each hour. Tide times are left alone: shifting them gained nothing reliable this far ahead."""
+    years, known, rows = np.asarray(ist_years(hours)), residual.reindex(hours).to_numpy(), []
+    for step, lag in enumerate(SLOW_LAGS, 1):
+        x = remote_features(daily, hours, lag)
+        cutoffs = np.asarray(ist_years(hours - pd.Timedelta(days=lag)))
+        for cutoff in np.unique(cutoffs[years >= SLOW_FIRST_YEAR]):
+            now, past = (cutoffs == cutoff) & (years >= SLOW_FIRST_YEAR), years < cutoff
+            model = WeatherModel.fit(hours[past], x[past], known[past], SLOW_RIDGE)
+            rows.append(pd.DataFrame({"time": hours[now], "day": step, "year": years[now], "cutoff": cutoff,
+                                      "correction": model.predict(hours[now], x[now])}))
+    return _outcome_table(rows, hours, known, events, {})
+
+
+def _outcome_table(rows: list, hours: pd.DatetimeIndex, known: np.ndarray, events: pd.DataFrame, timings: dict) -> pd.DataFrame:
+    """Corrections joined to the hourly levels and tides they apply to, with errors before and after."""
+    hourly = pd.DataFrame({"time": hours, "output": "level", "error": -known, "time_error": np.nan})
+    tides = pd.DataFrame({"time": pd.DatetimeIndex(events["time_utc"]).floor("1h"),
+                          "output": np.where(events["state"] == "High", "high_height", "low_height"),
+                          "error": events["height_error"].to_numpy(), "time_error": events["time_error"].to_numpy(),
+                          "range": events["range"].to_numpy()})
+    truth = pd.concat([hourly, tides], ignore_index=True).dropna(subset=["error"])
     table = pd.concat(rows, ignore_index=True).dropna().merge(truth, on="time")
     table["corrected"] = table["error"] + table["correction"]
     table["time_shift"] = 0.0
@@ -278,10 +308,12 @@ def calibrate(table: pd.DataFrame) -> dict[str, list[float]]:
             for o, part in _outcomes(table).groupby("output")}
 
 
-def coverage(table: pd.DataFrame) -> pd.DataFrame:
-    """Share inside the 90% range when each year is scored with ranges from earlier years only."""
+def coverage(table: pd.DataFrame, first_year: int = 0) -> pd.DataFrame:
+    """Share inside the 90% range when each year (from first_year) is scored with ranges from earlier years only."""
     rows = []
     for year in sorted(table["year"].unique())[1:]:
+        if year < first_year:
+            continue
         now, radii = _outcomes(table[table["year"] == year]), calibrate(table[table["year"] < year])
         for output, part in now.groupby("output"):
             width = np.asarray(radii[output])[part["day"].to_numpy() - 1]
@@ -320,8 +352,10 @@ def path(slug: str) -> Path:
     return registry.MODELS_DIR / slug / "weather.json"
 
 
-def build(slug: str, n_jobs: int = 1) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Replay the archive, calibrate ranges, fit on every year and save. Returns scores and coverage."""
+def build(slug: str, n_jobs: int = 1) -> list[pd.DataFrame]:
+    """Replay the archive, calibrate ranges, fit on every year and save.
+
+    Returns scores and coverage for days 1-7, then for weeks 2-4."""
     from tide import backtest, forward
 
     version, fitted, metadata, _ = registry.load_current(slug)
@@ -346,6 +380,12 @@ def build(slug: str, n_jobs: int = 1) -> tuple[pd.DataFrame, pd.DataFrame]:
     model = WeatherModel.fit(era5.index, x, known)
     timing = _timing(tides, pastcast(tides, era5, x, known, {}))
     result, covered, radius = scores(table), coverage(table), calibrate(table)
+    slow = replay_slow(residual, tides, era5.index, daily)
+    recent, slow_radius = slow[slow["year"] >= SLOW_REPORT_YEAR], calibrate(slow)
+    slow_result = scores(recent).rename(index=lambda d: d + 1).rename_axis("week")
+    slow_covered = coverage(slow, SLOW_REPORT_YEAR)
+    slow_covered = slow_covered[slow_covered["output"].isin(OUTPUTS)]
+    slow_models = [WeatherModel.fit(era5.index, remote_features(daily, era5.index, lag), known, SLOW_RIDGE) for lag in SLOW_LAGS]
     saved = {"base_version": version, "inputs": INPUTS, "windows": WINDOWS, "remote": REMOTE,
              "remote_windows": REMOTE_WINDOWS, "remote_lag_days": REMOTE_LAG, "ridge": RIDGE,
              "climatology": model.climatology.tolist(), "scale": model.scale.tolist(), "coef": model.coef.tolist(),
@@ -353,10 +393,15 @@ def build(slug: str, n_jobs: int = 1) -> tuple[pd.DataFrame, pd.DataFrame]:
              "radius_min": {o: radius[o] for o in TIME_OUTPUTS.values()},
              "timing": {"typical_range_m": timing.typical_range, **{s: c.tolist() for s, c in timing.coef.items()}},
              "scores": result.reset_index().to_dict("records"), "coverage": covered.to_dict("records"),
+             "slow": {"lags_days": SLOW_LAGS, "ridge": SLOW_RIDGE,
+                      "models": [{k: getattr(m, k).tolist() for k in ("climatology", "scale", "coef")} for m in slow_models],
+                      "radius_m": {o: slow_radius[o] for o in OUTPUTS},
+                      "scores": slow_result.reset_index().to_dict("records"),
+                      "coverage": slow_covered.to_dict("records")},
              "attribution": "Contains modified Copernicus Climate Change Service information (ERA5). "
                             "NOAA GEFS data processed by dynamical.org (CC BY 4.0)."}
     path(slug).write_text(json.dumps(saved, indent=1) + "\n")
-    return result, covered
+    return [result, covered, slow_result, slow_covered]
 
 
 # --- live use --------------------------------------------------------------------------------------
@@ -442,8 +487,8 @@ def fetch_live(now: pd.Timestamp) -> tuple[dict[pd.Timestamp, np.ndarray], pd.Da
     return runs, daily
 
 
-def _flagged(flags: pd.Series, where) -> pd.Series:
-    added = flags.where(flags == "", flags + "|") + NO_WEATHER
+def _flagged(flags: pd.Series, where, name: str = NO_WEATHER) -> pd.Series:
+    added = flags.where(flags == "", flags + "|") + name
     return flags.where(~np.asarray(where, dtype=bool), added)
 
 
@@ -466,9 +511,9 @@ def predict(port_slug: str, start, end=None, hours: float | None = None, step_mi
 
 
 def apply(forecast, *, fetch=fetch_live, now: pd.Timestamp | None = None):
-    """The forecast with weather-corrected heights, tide times and ranges for 7 days from the newest GEFS run.
+    """The forecast with weather-corrected heights for 28 days and tide times for 7, from the newest GEFS run.
 
-    Other times keep their original values and carry the flag `no_weather_correction`. So does the
+    Days 8-28 use equatorial winds alone and carry the flag `equatorial_winds_only`. Other times keep their original values and carry the flag `no_weather_correction`. So does the
     whole forecast when the correction, its base model or the weather is unavailable."""
     from tide.forecast import frequency
 
@@ -484,7 +529,15 @@ def apply(forecast, *, fetch=fetch_live, now: pd.Timestamp | None = None):
         times, inputs = stitch(runs, issue)
         model = WeatherModel(*(np.asarray(saved[k]) for k in ("climatology", "scale", "coef")))
         values = model.predict(times, design(times, inputs - np.asarray(saved["gefs_offset"]), daily))[HISTORY:HISTORY + MAX_HOURS]
-        if not np.isfinite(values).all():
+        later = pd.date_range(issue + pd.Timedelta(hours=MAX_HOURS), periods=168, freq="1h")
+        for week, (lag, part) in enumerate(zip(saved["slow"]["lags_days"], saved["slow"]["models"], strict=True)):
+            hours = later + pd.Timedelta(days=7 * week)
+            slow = WeatherModel(*(np.asarray(part[k]) for k in ("climatology", "scale", "coef")))
+            values = np.append(values, slow.predict(hours, remote_features(daily, hours, lag)))
+        # Height half-widths for each of days 1-7, then weeks 2-4.
+        radius = {o: np.array(saved["radius_m"][o] + saved["slow"]["radius_m"][o]) for o in OUTPUTS}
+        minutes_90 = {o: np.array(saved["radius_min"][o]) for o in TIME_OUTPUTS.values()}
+        if not np.isfinite(values).all() or len(values) != TOTAL_HOURS:
             raise LookupError("the weather history has gaps")
     except Exception as error:  # an optional input must never stop a tide forecast
         note = f"{type(error).__name__}: {error}"
@@ -494,34 +547,35 @@ def apply(forecast, *, fetch=fetch_live, now: pd.Timestamp | None = None):
 
     def reach(table):
         lead = ((table["time_utc"] - issue) / pd.Timedelta(hours=1)).to_numpy(dtype=float)
-        return lead, (lead >= 0) & (lead < MAX_HOURS)
+        return lead, (lead >= 0) & (lead < TOTAL_HOURS)
 
     def widths(lead, radii):
-        return radii[np.arange(len(lead)), np.clip(lead // 24, 0, MAX_HOURS // 24 - 1).astype(int)] if len(lead) else lead
+        step = np.where(lead < MAX_HOURS, lead // 24, 6 + lead // 168)
+        return radii[np.arange(len(lead)), np.clip(step, 0, radii.shape[1] - 1).astype(int)] if len(lead) else lead
 
     def correct(table, height, lower, upper, radii):
         lead, inside = reach(table)
-        shift = np.where(inside, np.interp(lead, np.arange(MAX_HOURS), values), 0.0)
+        shift = np.where(inside, np.interp(lead, np.arange(TOTAL_HOURS), values), 0.0)
         width = widths(lead, radii)
         table["weather_correction_m"] = shift
         table[height] = table[height] + shift
         table[lower] = np.where(inside, table[height] - width, table[lower])
         table[upper] = np.where(inside, table[height] + width, table[upper])
-        table["flags"] = _flagged(table["flags"], ~inside)
+        table["flags"] = _flagged(_flagged(table["flags"], ~inside), inside & (lead >= MAX_HOURS), SLOW_ONLY)
 
-    radius = {k: np.asarray(v) for k, v in saved["radius_m"].items()}
     correct(levels, "height_m", "lower_90", "upper_90", np.tile(radius["level"], (len(levels), 1)))
     if len(events):
         high = (events["state"] == "High").to_numpy()[:, None]
         ranges = tide_ranges(events["time_utc"], events["height_m"])
-        lead, inside = reach(events)
+        lead, _ = reach(events)
+        soon = (lead >= 0) & (lead < MAX_HOURS)                # later tides keep their standard times and time ranges
         correct(events, "height_m", "height_lower_m", "height_upper_m", np.where(high, radius["high_height"], radius["low_height"]))
         timing = TideTiming(saved["timing"]["typical_range_m"], {s: np.asarray(saved["timing"][s]) for s in ("High", "Low")})
-        minutes = np.where(inside, timing.predict(events["state"], events["weather_correction_m"].to_numpy(), ranges), 0.0)
-        spread = pd.to_timedelta(widths(lead, np.where(high, *(saved["radius_min"][o] for o in TIME_OUTPUTS.values()))), unit="min")
+        minutes = np.where(soon, timing.predict(events["state"], events["weather_correction_m"].to_numpy(), ranges), 0.0)
+        spread = pd.to_timedelta(widths(lead, np.where(high, minutes_90["high_time"], minutes_90["low_time"])), unit="min")
         events["weather_time_shift_minutes"] = minutes
         events["time_utc"] = events["time_utc"] + pd.to_timedelta(minutes, unit="min")
         events["time_ist"] = events["time_utc"].dt.tz_convert(IST)
-        events["time_lower_utc"] = events["time_lower_utc"].where(~inside, events["time_utc"] - spread)
-        events["time_upper_utc"] = events["time_upper_utc"].where(~inside, events["time_utc"] + spread)
+        events["time_lower_utc"] = events["time_lower_utc"].where(~soon, events["time_utc"] - spread)
+        events["time_upper_utc"] = events["time_upper_utc"].where(~soon, events["time_utc"] + spread)
     return replace(forecast, levels=levels, events=events, frequency=frequency(events)), note

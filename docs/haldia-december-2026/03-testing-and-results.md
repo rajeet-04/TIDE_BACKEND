@@ -49,6 +49,26 @@ The corrected forecast is the best in every year, and it varies least from year 
 | 6 | 89.7% | 95.9% | 14.0 cm | 10.4 cm |
 | 7 | 90.9% | 96.0% | 13.7 cm | 10.3 cm |
 
+## Days 8 to 28
+
+These days use equatorial winds alone. No weather forecast is involved, so every day can serve as an issue date. The test
+covers 7,052 tides from 2020–2024, a year more than the tables above.
+
+| Week | Hit rate, current | Hit rate, with winds | Gain, with likely range | Height error, current | Height error, with winds |
+|---|---:|---:|---:|---:|---:|
+| 2 (days 8–14) | 90.5% | 93.4% | 1.1 to 6.1 points | 13.5 cm | 11.7 cm |
+| 3 (days 15–21) | 90.5% | 92.9% | 0.7 to 5.5 points | 13.5 cm | 12.2 cm |
+| 4 (days 22–28) | 90.5% | 92.4% | 0.4 to 4.6 points | 13.5 cm | 12.5 cm |
+
+These likely ranges resample whole quarters, because errors this slow last for weeks.
+
+- The tuning years, 2013–2019, also gained: 1.9, 1.5 and 1.0 points.
+- 2023 gained most. Without it, the gains are 1.8, 1.3 and 0.9 points.
+- The average height error got worse in 2017 and 2022, by about half a centimetre in week 3.
+- Winds from a year earlier gave no reliable gain, so it is the recent winds that matter.
+- The 90% ranges held 89.7% of high tide heights, 91.6% of low tide heights and 88.8% of hourly levels. In 2023 they
+  held only 85.5%, 90.8% and 85.3%.
+
 ## How certain is the gain?
 
 | Current model with weather, compared with | Gain in hit rate | Likely range |
@@ -91,5 +111,5 @@ for the official Survey of India tables.
 
 ## Software checks
 
-The full test suite passes (149 tests). It includes checks that the correction never uses later weather or readings, stops
-after 7 days, and falls back to the standard forecast when data is missing or out of date.
+The full test suite passes (152 tests). It includes checks that the correction never uses later weather or readings, stops
+after 28 days, and falls back to the standard forecast when data is missing or out of date.
