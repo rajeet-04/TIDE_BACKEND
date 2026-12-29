@@ -305,7 +305,8 @@ Install it with `uv sync --extra weather`, then add `--weather` to `tide predict
 downloads about 30 MB; later runs use `.cache/weather/`.
 
 - **What it does:** wind and pressure over the northern Bay of Bengal, and the past three months of winds along the
-  equator, shift the predicted heights and their 90% ranges. Tide times don't change.
+  equator, shift the predicted heights. Tide times move by a few minutes too: raised water brings tides earlier.
+  The 90% ranges are recalculated for both.
 - **When it applies:** the 7 days from the newest NOAA GEFS run. Other times keep the standard forecast and carry
   the flag `no_weather_correction`, as does the whole forecast if the weather can't be read.
 - **How it was tested:** on 518 archived GEFS runs (2020-10 to 2024-12), with coefficients from earlier years only,

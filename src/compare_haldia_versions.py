@@ -38,9 +38,7 @@ def main() -> None:
                          pd.DatetimeIndex(hours["time_utc"]).floor("1h"))
     residual = residual[~residual.index.duplicated()]
     now = events["current"]
-    tides = pd.DataFrame({"time_utc": now["predicted_time_utc"].to_numpy(), "state": now["state"].to_numpy(),
-                          "height_error": now["height_error_m"].to_numpy(dtype=float),
-                          "time_ok": (now["time_error_minutes"].abs() <= TIME_GATE_MINUTES).to_numpy()})
+    tides = weather.past_tides(now)
     table = weather.replay(residual, tides, era5, weather.load_archive(), weather.load_equator())
     table = table[table["output"] != "level"]
     # A predicted tide is identified by its hour and whether it is a high or a low water.
@@ -52,7 +50,7 @@ def main() -> None:
     for name in VERSIONS:
         e = events["current" if name == "current_weather" else name].reindex(pd.DatetimeIndex(table["observed"]))
         height = table["corrected"].to_numpy() if name == "current_weather" else e["height_error_m"].to_numpy(dtype=float)
-        minutes = e["time_error_minutes"].abs().to_numpy(dtype=float)
+        minutes = (table["time_corrected"] if name == "current_weather" else e["time_error_minutes"]).abs().to_numpy(dtype=float)
         rows.append(pd.DataFrame({"version": name, "observed": table["observed"], "day": table["day"], "year": table["year"],
                                   "tide": np.where(table["output"] == "high_height", "high", "low"),
                                   "height_error_cm": 100 * np.abs(height), "time_error_min": minutes,
