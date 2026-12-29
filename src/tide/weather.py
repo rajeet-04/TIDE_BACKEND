@@ -1,8 +1,9 @@
 """Optional short-range weather correction (spec 4.4, layer S) for forecasts up to 7 days ahead.
 
-Wind and pressure over the northern Bay of Bengal move Haldia's water level. A ridge regression
-learns that link from ERA5 weather and the residuals of one-year-ahead forecasts. At forecast time
-it runs on NOAA GEFS ensemble means. It changes heights only, never tide times.
+Wind and pressure over the northern Bay of Bengal move Haldia's water level within days. Winds along
+the equator raise or lower the whole bay over weeks to months, so their past values are known in time.
+A ridge regression learns both links from past weather and the residuals of one-year-ahead forecasts.
+At forecast time it runs on NOAA GEFS data. It changes heights only, never tide times.
 
 - fit and scored by `build`, which writes models/<port>/weather.json
 - applied by `apply`, on request (`tide predict --weather`)
@@ -24,13 +25,18 @@ from tide.ports import DATA_DIR, ROOT, ist_years
 SITES = {"mouth": (21.5, 88.25), "bay": (20.0, 88.5), "odisha": (19.5, 87.0)}
 INPUTS = [f"{site}_{kind}" for site in SITES for kind in ("tx", "ty", "p")]  # wind stress (m2/s2), pressure (hPa)
 WINDOWS = (6, 24, 72, 240)       # trailing means, hours
-RIDGE = 0.03
+EQUATOR = {"west": (0, 70), "central": (0, 80), "east": (0, 90), "andaman": (15, 94)}
+REMOTE = [f"{site}_{kind}" for site in EQUATOR for kind in ("tx", "ty")]  # daily mean wind stress (m2/s2)
+REMOTE_WINDOWS = (10, 30, 90)    # trailing means, days
+REMOTE_LAG = 7                   # days between the last wind used and the hour corrected: no wind forecast needed
+RIDGE = 0.3                      # chosen on 2013-2019
 HISTORY = 260                    # hours of weather needed before the forecast is issued
 STEP = 72                        # history is stitched from the first 72 h of runs issued 3 days apart
 MAX_HOURS = 168
 OUTPUTS = ("level", "high_height", "low_height")
 NO_WEATHER = "no_weather_correction"
 GEFS_URL = "https://data.dynamical.org/noaa/gefs/forecast-35-day/latest.zarr"
+ANALYSIS_URL = "https://data.dynamical.org/noaa/gefs/analysis/latest.zarr"
 DATA = DATA_DIR / "weather"
 CACHE = ROOT / ".cache" / "weather"
 
@@ -39,6 +45,18 @@ def features(inputs: np.ndarray) -> np.ndarray:
     """Trailing means of hourly inputs: one block of len(INPUTS) columns per window."""
     table = pd.DataFrame(inputs)
     return np.column_stack([table.rolling(w, min_periods=w // 2).mean().to_numpy() for w in WINDOWS])
+
+
+def remote_features(daily: pd.DataFrame, times: pd.DatetimeIndex) -> np.ndarray:
+    """Trailing means of the daily equatorial winds, ending REMOTE_LAG days before each hour's UTC day.
+    NaN where that day is missing, so stale winds are never carried forward."""
+    days = daily[REMOTE].asfreq("1D")
+    wanted = times.floor("1D") - pd.Timedelta(days=REMOTE_LAG + 1)
+    return np.column_stack([days.rolling(w, min_periods=w // 2).mean().reindex(wanted).to_numpy() for w in REMOTE_WINDOWS])
+
+
+def design(times: pd.DatetimeIndex, inputs: np.ndarray, daily: pd.DataFrame) -> np.ndarray:
+    return np.column_stack([features(inputs), remote_features(daily, times)])
 
 
 def _season(times: pd.DatetimeIndex) -> np.ndarray:
@@ -53,9 +71,9 @@ class WeatherModel:
     coef: np.ndarray
 
     @classmethod
-    def fit(cls, times: pd.DatetimeIndex, inputs: np.ndarray, residual: np.ndarray) -> "WeatherModel":
-        """residual is observed minus forecast; hours without weather or a reading are skipped."""
-        x, season = features(inputs), _season(times)
+    def fit(cls, times: pd.DatetimeIndex, x: np.ndarray, residual: np.ndarray) -> "WeatherModel":
+        """x comes from `design`; residual is observed minus forecast. Hours missing either are skipped."""
+        season = _season(times)
         known = np.isfinite(x).all(axis=1)
         if not known.any():
             raise ValueError("no complete weather to fit on")
@@ -67,9 +85,9 @@ class WeatherModel:
         coef = np.linalg.solve(a.T @ a + RIDGE * len(a) * np.eye(a.shape[1]), a.T @ (y - y.mean()))
         return cls(climatology, scale, coef)
 
-    def predict(self, times: pd.DatetimeIndex, inputs: np.ndarray) -> np.ndarray:
-        """Height correction in metres for hourly inputs; NaN where the weather is unknown."""
-        return ((features(inputs) - _season(times) @ self.climatology) / self.scale) @ self.coef
+    def predict(self, times: pd.DatetimeIndex, x: np.ndarray) -> np.ndarray:
+        """Height correction in metres; NaN where the weather is unknown."""
+        return ((x - _season(times) @ self.climatology) / self.scale) @ self.coef
 
 
 def ensemble_inputs(u: np.ndarray, v: np.ndarray, pressure_pa: np.ndarray) -> np.ndarray:
@@ -101,6 +119,10 @@ def load_era5() -> pd.DataFrame:
     return table.tz_localize("UTC") if table.index.tz is None else table
 
 
+def load_equator() -> pd.DataFrame:
+    return pd.read_csv(DATA / "equator_daily.csv", index_col=0, parse_dates=True)[REMOTE].tz_localize("UTC")
+
+
 def load_archive() -> dict[pd.Timestamp, np.ndarray]:
     """Archived GEFS runs as hourly inputs, by issue time."""
     with np.load(DATA / "gefs_inputs.npz") as saved:
@@ -116,7 +138,8 @@ def offsets(runs: dict, era5: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame.from_dict(rows, orient="index", columns=INPUTS).sort_index()
 
 
-def replay(residual: pd.Series, events: pd.DataFrame, era5: pd.DataFrame, runs: dict) -> pd.DataFrame:
+def replay(residual: pd.Series, events: pd.DataFrame, era5: pd.DataFrame, runs: dict,
+           daily: pd.DataFrame) -> pd.DataFrame:
     """Score archived runs as if live. Coefficients use earlier years; the GEFS offset uses runs
     at least 9 days old, because ERA5 is published about 5 days late.
 
@@ -124,6 +147,7 @@ def replay(residual: pd.Series, events: pd.DataFrame, era5: pd.DataFrame, runs: 
     years = np.asarray(ist_years(era5.index))
     known = residual.reindex(era5.index).to_numpy()
     offset = offsets(runs, era5)
+    x = design(era5.index, era5.to_numpy(), daily)
     models, rows = {}, []
     hourly = pd.DataFrame({"time": era5.index, "output": "level", "error": -known, "time_ok": True})
     tides = pd.DataFrame({"time": pd.DatetimeIndex(events["time_utc"]).floor("1h"),
@@ -135,7 +159,7 @@ def replay(residual: pd.Series, events: pd.DataFrame, era5: pd.DataFrame, runs: 
         if len(earlier) < 38:                                  # about four months to estimate the offset
             continue
         times, inputs = stitch(runs, issue)
-        inputs = inputs - earlier.mean().to_numpy()
+        local = design(times, inputs - earlier.mean().to_numpy(), daily)
         ahead = slice(HISTORY, HISTORY + MAX_HOURS)
         target = np.asarray(ist_years(times[ahead]))
         for year in np.unique(target):
@@ -143,11 +167,11 @@ def replay(residual: pd.Series, events: pd.DataFrame, era5: pd.DataFrame, runs: 
                 continue
             if year not in models:
                 past = years < year
-                models[year] = WeatherModel.fit(era5.index[past], era5.to_numpy()[past], known[past])
+                models[year] = WeatherModel.fit(era5.index[past], x[past], known[past])
             chosen = target == year
             rows.append(pd.DataFrame({"issued": issue, "time": times[ahead][chosen],
                                       "day": np.arange(MAX_HOURS)[chosen] // 24 + 1, "year": year,
-                                      "correction": models[year].predict(times, inputs)[ahead][chosen]}))
+                                      "correction": models[year].predict(times, local)[ahead][chosen]}))
     table = pd.concat(rows, ignore_index=True).dropna().merge(truth, on="time")
     table["corrected"] = table["error"] + table["correction"]
     return table
@@ -223,11 +247,12 @@ def build(slug: str, n_jobs: int = 1) -> tuple[pd.DataFrame, pd.DataFrame]:
     tides = pd.DataFrame({"time_utc": seen["predicted_time_utc"], "state": seen["state"],
                           "height_error": seen["height_error_m"],
                           "time_ok": seen["time_error_minutes"].abs() <= TIME_GATE_MINUTES})
-    runs = load_archive()
-    table = replay(residual, tides, era5, runs)
-    model = WeatherModel.fit(era5.index, era5.to_numpy(), residual.reindex(era5.index).to_numpy())
+    runs, daily = load_archive(), load_equator()
+    table = replay(residual, tides, era5, runs, daily)
+    model = WeatherModel.fit(era5.index, design(era5.index, era5.to_numpy(), daily), residual.reindex(era5.index).to_numpy())
     result, covered = scores(table), coverage(table)
-    saved = {"base_version": version, "inputs": INPUTS, "windows": WINDOWS, "ridge": RIDGE,
+    saved = {"base_version": version, "inputs": INPUTS, "windows": WINDOWS, "remote": REMOTE,
+             "remote_windows": REMOTE_WINDOWS, "remote_lag_days": REMOTE_LAG, "ridge": RIDGE,
              "climatology": model.climatology.tolist(), "scale": model.scale.tolist(), "coef": model.coef.tolist(),
              "gefs_offset": offsets(runs, era5).mean().tolist(), "radius_m": calibrate(table),
              "scores": result.reset_index().to_dict("records"), "coverage": covered.to_dict("records"),
@@ -288,12 +313,44 @@ def fetch_runs(before: pd.Timestamp) -> dict[pd.Timestamp, np.ndarray]:
     raise LookupError("recent GEFS runs are incomplete")
 
 
+def equator_daily(start, end) -> pd.DataFrame:
+    """Daily mean equatorial wind stress from NOAA's GEFS analysis; days without all 8 values are left out."""
+    import xarray as xr
+
+    data = xr.open_zarr(ANALYSIS_URL, chunks=None)[["wind_u_10m", "wind_v_10m"]]
+
+    def one(site):
+        lat, lon = EQUATOR[site]
+        part = data.sel(latitude=lat, longitude=lon, method="nearest").sel(time=slice(start, end)).load()
+        u, v = part["wind_u_10m"].to_series(), part["wind_v_10m"].to_series()
+        return pd.DataFrame({f"{site}_tx": np.hypot(u, v) * u, f"{site}_ty": np.hypot(u, v) * v})
+
+    with ThreadPoolExecutor(len(EQUATOR)) as pool:
+        table = pd.concat(pool.map(one, EQUATOR), axis=1)[REMOTE].dropna().tz_localize("UTC")
+    by_day = table.resample("1D")
+    return by_day.mean()[by_day.size() == 8].rename_axis("date_utc")
+
+
+def fetch_live(now: pd.Timestamp) -> tuple[dict[pd.Timestamp, np.ndarray], pd.DataFrame]:
+    """GEFS runs, and the equatorial winds the newest run's 7 days need."""
+    runs = fetch_runs(now)
+    issue = max(runs)
+    path = CACHE / f"equator_{issue:%Y%m%d}.csv"
+    if path.exists():
+        return runs, pd.read_csv(path, index_col=0, parse_dates=True)
+    first = issue - pd.Timedelta(days=max(REMOTE_WINDOWS) + REMOTE_LAG + 2)
+    daily = equator_daily(f"{first:%Y-%m-%d}", f"{issue - pd.Timedelta(days=1):%Y-%m-%d}")
+    CACHE.mkdir(parents=True, exist_ok=True)
+    daily.to_csv(path)
+    return runs, daily
+
+
 def _flagged(flags: pd.Series, where) -> pd.Series:
     added = flags.where(flags == "", flags + "|") + NO_WEATHER
     return flags.where(~np.asarray(where, dtype=bool), added)
 
 
-def apply(forecast, *, fetch=fetch_runs, now: pd.Timestamp | None = None):
+def apply(forecast, *, fetch=fetch_live, now: pd.Timestamp | None = None):
     """The forecast with weather-corrected heights and ranges for 7 days from the newest GEFS run.
 
     Other times keep their original values and carry the flag `no_weather_correction`. So does the
@@ -305,11 +362,11 @@ def apply(forecast, *, fetch=fetch_runs, now: pd.Timestamp | None = None):
         saved = json.loads(path(forecast.port).read_text())
         if saved["base_version"] != forecast.version:
             raise LookupError(f"the weather correction was built for {saved['base_version']}")
-        runs = fetch(now if now is not None else pd.Timestamp.now(tz="UTC"))
+        runs, daily = fetch(now if now is not None else pd.Timestamp.now(tz="UTC"))
         issue = max(runs)
         times, inputs = stitch(runs, issue)
         model = WeatherModel(*(np.asarray(saved[k]) for k in ("climatology", "scale", "coef")))
-        values = model.predict(times, inputs - np.asarray(saved["gefs_offset"]))[HISTORY:HISTORY + MAX_HOURS]
+        values = model.predict(times, design(times, inputs - np.asarray(saved["gefs_offset"]), daily))[HISTORY:HISTORY + MAX_HOURS]
         if not np.isfinite(values).all():
             raise LookupError("the weather history has gaps")
     except Exception as error:  # an optional input must never stop a tide forecast

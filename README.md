@@ -295,15 +295,17 @@ Forecast files carry 90% ranges (`lower_90_m`, `upper_90_m`; `time_lower_ist` �
 
 ### Optional weather correction
 
+The full report is in [docs/haldia-december-2026](docs/haldia-december-2026/README.md).
+
 Install it with `uv sync --extra weather`, then add `--weather` to `tide predict`. The first run of the day
 downloads about 30 MB; later runs use `.cache/weather/`.
 
-- **What it does:** wind and pressure over the northern Bay of Bengal shift the predicted heights and their
-  90% ranges. Tide times don't change.
+- **What it does:** wind and pressure over the northern Bay of Bengal, and the past three months of winds along the
+  equator, shift the predicted heights and their 90% ranges. Tide times don't change.
 - **When it applies:** the 7 days from the newest NOAA GEFS run. Other times keep the standard forecast and carry
   the flag `no_weather_correction`, as does the whole forecast if the weather can't be read.
 - **How it was tested:** on 518 archived GEFS runs (2020-10 to 2024-12), with coefficients from earlier years only,
-  93-94% of tides were within ±30 min and ±0.30 m, against 90-91% without it. 2020-2024 had been used in earlier
+  96% of tides were within ±30 min and ±0.30 m, against 90% without it. 2020-2024 had been used in earlier
   experiments, so new gauge readings are still needed to confirm this.
 - **After changing the current model**, run `tide weather-build` again. A correction built for another model is refused.
 
