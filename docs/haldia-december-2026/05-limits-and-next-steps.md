@@ -9,7 +9,10 @@
   June 2026, the current model agrees with 90.3% of the official predicted tides. That compares two forecasts, so it does
   not show which is right.
 - **Seven days only.** Later dates use the standard forecast.
-- **Heights only.** Tide times are unchanged by weather. The average time error is still 8 to 9 minutes.
+- **Timing gained little.** The average time error is still 8.5 minutes. Most of it changes from one tide to the next, so
+  weather and season explain only a small part.
+- **Hourly levels are not shifted in time.** Only the listed high and low tides are, so the hourly curve can peak a few
+  minutes away from the listed time.
 - **Haldia only.** Diamond Harbour has no weather correction yet.
 - **Not tested on cyclones separately.** The averages do not show how well it handles a storm surge. It must not be used
   for storm warnings.
@@ -22,5 +25,6 @@
    here on data that played no part in the work.
 2. **Test the slow correction beyond 7 days.** Equatorial winds act over weeks, so part of the gain may last longer.
 3. **Try the same correction at Diamond Harbour.**
-4. **Improve timing,** which has gained least.
+4. **Get live readings, every 5 to 15 minutes if possible.** One tide's timing error says a lot about the same tide the next
+   day, but little a week later. Hourly readings also blur the exact time of each peak.
 5. **Save each live forecast,** so it can be scored when new readings arrive.

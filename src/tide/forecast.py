@@ -105,8 +105,8 @@ def write_outputs(forecast: Forecast, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     tag = {"datum": forecast.datum, "model_version": forecast.version}
     lv, ev = forecast.levels, forecast.events
-    # Only a forecast made with --weather has this column; other files keep their layout.
-    extra = [{k: t[k] for k in ("weather_correction_m",) if k in t} for t in (lv, ev)]
+    # Only a forecast made with --weather has these columns; other files keep their layout.
+    extra = [{k: t[k] for k in ("weather_correction_m", "weather_time_shift_minutes") if k in t} for t in (lv, ev)]
     pd.DataFrame({"datetime_ist": _naive(lv["time_ist"]), "datetime_utc": _naive(lv["time_utc"]),
                   "predicted_height_m": lv["height_m"], "astronomical_m": lv["astronomical_m"],
                   "seasonal_m": lv["seasonal_m"], **tag, "flags": lv["flags"], "correction_m": lv["correction_m"],

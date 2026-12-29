@@ -48,5 +48,6 @@ Equatorial winds were chosen because they gave the clearest gain in the tuning y
 
 ## The result
 
-With real archived forecasts, the hit rate in 2023 rose from 84.3% to 95.3%, above the September model's 94.6%. The
+With real archived forecasts, adding these winds raised the 2023 hit rate from 84.3% to 95.3%, above the September model's
+94.6%. Correcting tide times later brought it to 95.6%. The
 other years improved too.

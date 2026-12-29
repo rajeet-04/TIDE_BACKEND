@@ -21,19 +21,19 @@ forecasts. The tide models themselves are forecasting up to a year ahead through
 |---|---:|---:|---:|---:|
 | High tide height | 14.0 cm | 14.1 cm | 13.7 cm | **9.7 cm** |
 | Low tide height | 14.7 cm | 15.3 cm | 13.7 cm | **10.1 cm** |
-| High tide time | 8.6 min | **8.1 min** | 8.3 min | 8.3 min |
-| Low tide time | 10.4 min | 9.2 min | 9.2 min | 9.2 min |
-| High tide hit rate | 89.2% | 91.4% | 90.5% | **96.7%** |
-| Low tide hit rate | 86.9% | 87.0% | 89.9% | **95.4%** |
+| High tide time | 8.6 min | **8.1 min** | 8.3 min | 8.2 min |
+| Low tide time | 10.4 min | 9.2 min | 9.2 min | **8.8 min** |
+| High tide hit rate | 89.2% | 91.4% | 90.5% | **96.6%** |
+| Low tide hit rate | 86.9% | 87.0% | 89.9% | **95.9%** |
 
 ## Hit rate by year
 
 | Year | September forecast | September saved model | Current model | Current with weather |
 |---|---:|---:|---:|---:|
-| 2021 | 88.9% | 82.3% | 89.4% | **94.9%** |
-| 2022 | 94.6% | 89.3% | 94.9% | **96.9%** |
-| 2023 | 81.1% | 94.6% | 84.3% | **95.3%** |
-| 2024 | 87.7% | 90.0% | 92.1% | **97.0%** |
+| 2021 | 88.9% | 82.3% | 89.4% | **95.3%** |
+| 2022 | 94.6% | 89.3% | 94.9% | **97.0%** |
+| 2023 | 81.1% | 94.6% | 84.3% | **95.6%** |
+| 2024 | 87.7% | 90.0% | 92.1% | **97.1%** |
 
 The corrected forecast is the best in every year, and it varies least from year to year.
 
@@ -41,21 +41,31 @@ The corrected forecast is the best in every year, and it varies least from year 
 
 | Days ahead | Hit rate, current | Hit rate, with weather | Height error, current | Height error, with weather |
 |---:|---:|---:|---:|---:|
-| 1 | 90.9% | 96.6% | 13.7 cm | 9.5 cm |
-| 2 | 89.5% | 96.3% | 13.5 cm | 9.5 cm |
-| 3 | 89.8% | 96.1% | 14.0 cm | 9.9 cm |
-| 4 | 90.9% | 96.1% | 13.7 cm | 9.9 cm |
-| 5 | 89.5% | 95.8% | 13.5 cm | 9.9 cm |
-| 6 | 89.7% | 95.6% | 14.0 cm | 10.4 cm |
-| 7 | 90.9% | 95.8% | 13.7 cm | 10.3 cm |
+| 1 | 90.9% | 96.8% | 13.7 cm | 9.5 cm |
+| 2 | 89.5% | 96.6% | 13.5 cm | 9.5 cm |
+| 3 | 89.8% | 96.3% | 14.0 cm | 9.9 cm |
+| 4 | 90.9% | 96.3% | 13.7 cm | 9.9 cm |
+| 5 | 89.5% | 96.0% | 13.5 cm | 9.9 cm |
+| 6 | 89.7% | 95.9% | 14.0 cm | 10.4 cm |
+| 7 | 90.9% | 96.0% | 13.7 cm | 10.3 cm |
 
 ## How certain is the gain?
 
 | Current model with weather, compared with | Gain in hit rate | Likely range |
 |---|---:|---:|
-| September forecast | +8.0 points | 5.1 to 11.2 |
-| September saved model | +6.9 points | 4.5 to 9.4 |
-| Current model | +5.9 points | 3.8 to 8.2 |
+| September forecast | +8.2 points | 5.3 to 11.5 |
+| September saved model | +7.1 points | 4.6 to 9.7 |
+| Current model | +6.1 points | 4.0 to 8.5 |
+
+## What correcting tide times adds
+
+| | Without | With | Likely range of change |
+|---|---:|---:|---:|
+| Average time error | 8.8 min | 8.5 min | 0.1 to 0.5 min better |
+| Hit rate | 96.1% | 96.3% | 0.0 to 0.4 points better |
+
+The gain is small. Time error also fell in the tuning years, from 7.9 to 7.6 minutes, so the effect is real, but the rise in
+hit rate could be chance. Low tides gain most. For high tides the hit rate is 0.1 points lower.
 
 ## 90% ranges
 
@@ -66,8 +76,11 @@ Each year was checked with ranges built from earlier years only, for 2022–2024
 | High tide height | 86.1% | 88.0% | 92.1% | 88.7% |
 | Low tide height | 93.7% | 94.5% | 90.1% | 92.8% |
 | Hourly level | 89.7% | 89.5% | 91.9% | 90.4% |
+| High tide time | 95.5% | 95.0% | 94.1% | 94.9% |
+| Low tide time | 91.0% | 92.8% | 94.2% | 92.7% |
 
-The target is 90%. High-tide ranges were slightly too narrow in 2022 and 2023. With local weather alone they had held
+The target is 90%. High-tide height ranges were slightly too narrow in 2022 and 2023, and the time ranges
+are wider than needed. With local weather alone they had held
 only 83.2% in 2023.
 
 ## The standard forecast, up to three years ahead
@@ -78,5 +91,5 @@ for the official Survey of India tables.
 
 ## Software checks
 
-The full test suite passes (145 tests). It includes checks that the correction never uses later weather, never changes tide
-times, stops after 7 days, and falls back to the standard forecast when data is missing or out of date.
+The full test suite passes (149 tests). It includes checks that the correction never uses later weather or readings, stops
+after 7 days, and falls back to the standard forecast when data is missing or out of date.

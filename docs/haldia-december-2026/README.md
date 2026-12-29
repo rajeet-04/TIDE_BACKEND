@@ -5,22 +5,21 @@ how each change was made and tested, and what the results do and don't show.
 
 ## Summary
 
-- **More forecasts are close enough.** With the new weather correction, 96.1% of high and low tides were predicted
+- **More forecasts are close enough.** With the new weather correction, 96.3% of high and low tides were predicted
   within 30 minutes and 30 cm. The September forecast managed 88.0% on the same tides.
 - **Heights improved most.** The average height error fell from 14.3 cm to 9.9 cm, about 31% less.
-- **Timing improved a little.** The average time error fell from 9.5 to 8.8 minutes. The weather correction does not
-  change tide times.
+- **Timing improved a little.** The average time error fell from 9.5 to 8.5 minutes.
 - **The best figures apply to the next 7 days only.** Beyond that, the standard forecast is used. It scores about 90%.
 - **New gauge readings are still needed.** The Haldia readings end in December 2024, and 2020–2024 was used in several
   experiments. Readings from 2025–26 would give an independent check.
 
 | Same 5,533 tides, January 2021 to December 2024 | September forecast | Current model | Current model with weather |
 |---|---:|---:|---:|
-| Tides within 30 minutes and 30 cm | 88.0% | 90.2% | **96.1%** |
+| Tides within 30 minutes and 30 cm | 88.0% | 90.2% | **96.3%** |
 | High tide: average height error | 14.0 cm | 13.7 cm | **9.7 cm** |
 | Low tide: average height error | 14.7 cm | 13.7 cm | **10.1 cm** |
-| High tide: average time error | 8.6 min | 8.3 min | 8.3 min |
-| Low tide: average time error | 10.4 min | 9.2 min | 9.2 min |
+| High tide: average time error | 8.6 min | 8.3 min | **8.2 min** |
+| Low tide: average time error | 10.4 min | 9.2 min | **8.8 min** |
 
 ## Contents
 

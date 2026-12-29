@@ -55,6 +55,13 @@ A ridge regression links the 60 inputs to the errors of the one-year-ahead tide 
 regression is a linear method that limits the influence of any single input. It scored better than boosted trees
 (XGBoost) on the local weather inputs, and it is easy to inspect.
 
+### Tide times
+
+Tides travel faster in deeper water. When weather raises the level by 10 cm, high tide comes about 2 minutes earlier and low
+tide about 3 minutes earlier. When the level is lowered, they come later. The size of the shift also depends on the tide's
+range. A second small regression learns this from past timing errors, separately for high and low tides. It uses the height
+correction described above, so it needs no extra data. Shifts are limited to 30 minutes, and most are about 2 minutes.
+
 ### Making a live forecast
 
 1. Make the standard forecast.
@@ -62,7 +69,8 @@ regression is a linear method that limits the influence of any single input. It 
 3. Remove the known average difference between GEFS and the ERA5 data used in training.
 4. Read the past equatorial winds from NOAA's GEFS analysis.
 5. Calculate the height correction for each hour of the next 7 days.
-6. Add it to the hourly levels and to each high and low tide, and apply the matching 90% ranges.
+6. Add it to the hourly levels and to each high and low tide.
+7. Shift each tide time to match, and apply the matching 90% ranges.
 
 If any input is missing or out of date, the standard forecast is returned with the flag `no_weather_correction`. A tide
 forecast is never blocked by missing weather.

@@ -17,7 +17,8 @@ uv run --extra weather tide predict --port haldia --start 2026-12-29 --hours 72 
 Leave out `--weather` for the standard forecast. The first weather forecast of the day takes about 30 seconds. Later ones
 reuse the files in `.cache/weather/`.
 
-Heights are above chart datum. The column `weather_correction_m` shows how much the weather changed each height.
+Heights are above chart datum. The column `weather_correction_m` shows how much the weather changed each height, and
+`weather_time_shift_minutes` how far it moved each tide (negative means earlier).
 
 ## Reproduce the results
 

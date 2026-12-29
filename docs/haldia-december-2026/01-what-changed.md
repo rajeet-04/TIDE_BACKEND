@@ -18,7 +18,8 @@ The September push contained two versions for Haldia:
 | Graphics card support | Neural networks can train on an NVIDIA card. This is optional: the CPU build of PyTorch is the default | `67f396d2` |
 | New current model | `20261228T143822Z-forward-…` passed all six promotion checks | `67f396d2` |
 | Local weather correction | Adjusts heights for wind and air pressure over the northern Bay of Bengal, up to 7 days ahead | `07285c1a` |
-| Equatorial winds | Adds past winds along the equator to that correction, which captures slow changes in sea level | Added after `07285c1a` |
+| Equatorial winds | Adds past winds along the equator to that correction, which captures slow changes in sea level | `5aa5a0ca` |
+| Tide times | Moves tide times by a few minutes when the weather raises or lowers the water | Added after `ae64cedf` |
 
 The weather correction is optional. Forecasts change only when `--weather` is added to the command.
 
@@ -32,9 +33,10 @@ All rows are scored on the same 5,533 tides.
 | September saved model, never switched on | 89.2% | 14.7 cm | 8.7 min |
 | Current model | 90.2% | 13.7 cm | 8.8 min |
 | Current model with local weather | 93.5% | 12.2 cm | 8.8 min |
-| **Current model with local weather and equatorial winds** | **96.1%** | **9.9 cm** | **8.8 min** |
+| Current model with local weather and equatorial winds | 96.1% | 9.9 cm | 8.8 min |
+| **The same, with tide times also corrected** | **96.3%** | **9.9 cm** | **8.5 min** |
 
-The September saved model has very slightly better timing than the current model (8.7 against 8.8 minutes). Its low-tide
+The September saved model has very slightly better timing than the current model without weather (8.7 against 8.8 minutes). Its low-tide
 heights are worse.
 
 ## Tested and left out
